@@ -5,7 +5,7 @@ import { Calendar, Clock, AlertCircle, Lock } from "lucide-react";
 import {
   WEEKDAY_HOURS,
   getBaseSlotsForDate,
-  doesBookingOccupySlot,
+  doTimesShareSlot,
   hasWalkInSlotEnded,
 } from "@/lib/studio-slots";
 
@@ -96,8 +96,7 @@ export function WalkInTimePicker({
           !(Array.isArray(data.bookedTimes) &&
             data.bookedTimes.some(
               (bt: string) =>
-                doesBookingOccupySlot(bt, time, resolvedBase) ||
-                doesBookingOccupySlot(time, bt, resolvedBase)
+                doTimesShareSlot(bt, time, resolvedBase)
             ));
 
         if (!timeStillValid) {
@@ -127,8 +126,7 @@ export function WalkInTimePicker({
     (occupiedSlots.includes(time) ||
       bookedTimes.some(
         (bt) =>
-          doesBookingOccupySlot(bt, time, orderedSlots) ||
-          doesBookingOccupySlot(time, bt, orderedSlots)
+          doTimesShareSlot(bt, time, orderedSlots)
       ));
 
   const validationError = isDayClosed

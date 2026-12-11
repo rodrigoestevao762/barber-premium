@@ -9,6 +9,8 @@ export interface ServiceItem {
   image: string;
   badge?: string;
   isCombo?: boolean;
+  /** Serviços avulsos já contemplados pelo combo, para evitar duplicidade no agendamento. */
+  includedServiceIds?: string[];
   highlight?: boolean;
   index: string;
   tags?: string[];
@@ -20,7 +22,7 @@ export const OFFICIAL_SERVICES: ServiceItem[] = [
   {
     id: "combo-corte-barba-sobrancelha",
     index: "01",
-    name: "Combo Completo: Corte + Barba + Sobrancelha",
+    name: "Corte + Barba + Sobrancelha",
     category: "combo",
     categoryLabel: "Rituais Exclusivos",
     description: "Alinhamento estético de impacto. Transforma e define seus traços com corte refinado, barba desenhada na navalha e sobrancelha harmonizada com discrição masculina.",
@@ -29,6 +31,7 @@ export const OFFICIAL_SERVICES: ServiceItem[] = [
     image: "/services/studio-privativo.jpg",
     badge: "HARMONIZAÇÃO TOTAL",
     isCombo: true,
+    includedServiceIds: ["corte-cabelo", "barba", "sobrancelha"],
     highlight: true,
     tags: ["Harmonização Total", "Navalha de Precisão", "Toalha Quente", "Privativo 1 a 1"],
     ritualSteps: [
@@ -40,8 +43,31 @@ export const OFFICIAL_SERVICES: ServiceItem[] = [
     ]
   },
   {
-    id: "combo-corte-barba",
+    id: "combo-completo",
     index: "02",
+    name: "Combo Completo",
+    category: "combo",
+    categoryLabel: "Rituais Exclusivos",
+    description: "O ritual completo do estúdio: corte, barba, sobrancelha e depilação de nariz para um acabamento impecável de ponta a ponta.",
+    price: 120,
+    duration: 90,
+    image: "/services/depilacao.jpg",
+    badge: "EXPERIÊNCIA COMPLETA",
+    isCombo: true,
+    highlight: true,
+    includedServiceIds: ["corte-cabelo", "barba", "sobrancelha", "depilacao-nariz-orelha"],
+    tags: ["Corte", "Barba", "Sobrancelha", "Depilação de Nariz"],
+    ritualSteps: [
+      "Corte capilar com acabamento de precisão",
+      "Barba desenhada com toalha quente e navalha",
+      "Alinhamento de sobrancelha com discrição masculina",
+      "Depilação higiênica de nariz e orelha",
+      "Finalização completa com produtos profissionais"
+    ]
+  },
+  {
+    id: "combo-corte-barba",
+    index: "03",
     name: "Corte + Barba",
     category: "combo",
     categoryLabel: "Rituais Exclusivos",
@@ -51,6 +77,7 @@ export const OFFICIAL_SERVICES: ServiceItem[] = [
     image: "/services/corte-barba-real.jpg",
     badge: "MAIS ESCOLHIDO",
     isCombo: true,
+    includedServiceIds: ["corte-cabelo", "barba"],
     highlight: true,
     tags: ["Assinatura Clássica", "Toalha Quente", "Modelagem Navalha"],
     ritualSteps: [
@@ -62,7 +89,7 @@ export const OFFICIAL_SERVICES: ServiceItem[] = [
   },
   {
     id: "combo-corte-sobrancelha",
-    index: "03",
+    index: "04",
     name: "Corte + Sobrancelha",
     category: "combo",
     categoryLabel: "Rituais Exclusivos",
@@ -72,6 +99,7 @@ export const OFFICIAL_SERVICES: ServiceItem[] = [
     image: "/services/sobrancelha.jpg",
     badge: "HARMONIZAÇÃO FACIAL",
     isCombo: true,
+    includedServiceIds: ["corte-cabelo", "sobrancelha"],
     highlight: true,
     tags: ["Corte Sob Medida", "Sobrancelha na Lâmina", "Harmonização Facial"],
     ritualSteps: [
@@ -85,7 +113,7 @@ export const OFFICIAL_SERVICES: ServiceItem[] = [
   // ── CORTES DE PRECISÃO ──
   {
     id: "corte-cabelo",
-    index: "04",
+    index: "05",
     name: "Corte de Cabelo",
     category: "corte",
     categoryLabel: "Cortes de Precisão",
@@ -99,7 +127,7 @@ export const OFFICIAL_SERVICES: ServiceItem[] = [
   },
   {
     id: "corte-tesoura",
-    index: "05",
+    index: "06",
     name: "Corte em Tesoura",
     category: "corte",
     categoryLabel: "Cortes de Precisão",
@@ -112,7 +140,7 @@ export const OFFICIAL_SERVICES: ServiceItem[] = [
   },
   {
     id: "corte-infantil",
-    index: "06",
+    index: "07",
     name: "Corte Infantil",
     category: "corte",
     categoryLabel: "Cortes de Precisão",
@@ -127,7 +155,7 @@ export const OFFICIAL_SERVICES: ServiceItem[] = [
   // ── BARBA ──
   {
     id: "barba",
-    index: "07",
+    index: "08",
     name: "Barba",
     category: "barba",
     categoryLabel: "Barba & Cuidados",
@@ -141,7 +169,7 @@ export const OFFICIAL_SERVICES: ServiceItem[] = [
   },
   {
     id: "pigmentacao-barba",
-    index: "08",
+    index: "09",
     name: "Pigmentação de Barba",
     category: "barba",
     categoryLabel: "Barba & Cuidados",
@@ -156,7 +184,7 @@ export const OFFICIAL_SERVICES: ServiceItem[] = [
   // ── ESTÉTICA & CUIDADO ──
   {
     id: "sobrancelha",
-    index: "09",
+    index: "10",
     name: "Sobrancelha",
     category: "estetica",
     categoryLabel: "Estética & Cuidado",
@@ -169,7 +197,7 @@ export const OFFICIAL_SERVICES: ServiceItem[] = [
   },
   {
     id: "depilacao-nariz-orelha",
-    index: "10",
+    index: "11",
     name: "Depilação de Nariz e Orelha",
     category: "estetica",
     categoryLabel: "Estética & Cuidado",
@@ -182,7 +210,7 @@ export const OFFICIAL_SERVICES: ServiceItem[] = [
   },
   {
     id: "hidratacao",
-    index: "11",
+    index: "12",
     name: "Hidratação",
     category: "estetica",
     categoryLabel: "Estética & Cuidado",
@@ -202,7 +230,7 @@ export function getServiceById(id?: string | null): ServiceItem | undefined {
   // Compatibilidade com IDs legados
   if (lower === "corte") return OFFICIAL_SERVICES.find((s) => s.id === "corte-cabelo");
   if (lower === "combo-corte-barba") return OFFICIAL_SERVICES.find((s) => s.id === "combo-corte-barba");
-  if (lower === "combo-completo") return OFFICIAL_SERVICES.find((s) => s.id === "combo-corte-barba-sobrancelha");
+  if (lower === "combo-completo") return OFFICIAL_SERVICES.find((s) => s.id === "combo-completo");
 
   return OFFICIAL_SERVICES.find(
     (s) => s.id === id || s.name.toLowerCase() === lower || s.id === lower

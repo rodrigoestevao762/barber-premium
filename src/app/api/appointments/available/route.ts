@@ -7,7 +7,7 @@ import { getDayScheduleDB } from "@/lib/studio-schedule";
 import {
   WEEKDAY_HOURS,
   SATURDAY_HOURS,
-  doesBookingOccupySlot,
+  doTimesShareSlot,
   hasWalkInSlotEnded,
   toMinutes,
 } from "@/lib/studio-slots";
@@ -164,7 +164,7 @@ export async function GET(req: Request) {
         : [];
 
     const occupiedSlots = orderedDaySlots.filter((slot) =>
-      bookedTimes.some((bt) => doesBookingOccupySlot(bt, slot, orderedDaySlots))
+      bookedTimes.some((bt) => doTimesShareSlot(bt, slot, orderedDaySlots))
     );
 
     const availableTimes = orderedDaySlots.filter((slot) => {

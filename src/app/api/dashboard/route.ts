@@ -14,6 +14,7 @@ import {
 import { parseBrazilDateTime } from '@/lib/timezone';
 import { getMonthlyFinancialSummary } from '@/lib/financial-summary';
 import { getAddonsByAppointmentIds, enrichAppointmentsWithAddons, getAppointmentTotalPrice } from '@/lib/appointment-addons';
+import { getDurationOverrides } from '@/lib/appointment-timing';
 
 export const dynamic = 'force-dynamic';
 
@@ -58,11 +59,27 @@ export async function GET(req: Request) {
 
         const dbApts: any[] = clientUser?.appointments || [];
 
-        const appointments = await enrichAppointmentsWithAddons(
+        const appointmentsWithAddons = await enrichAppointmentsWithAddons(
           dbApts
             .filter((a) => !a.id?.includes("almir") && !a.user?.name?.toLowerCase().includes("almir"))
             .sort((a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime())
         );
+        const durationOverrides = await getDurationOverrides(
+          appointmentsWithAddons.map((appointment) => appointment.id)
+        );
+        const appointments = appointmentsWithAddons.map((appointment) => {
+          const baseDuration = Number(appointment.service?.duration || 0);
+          const extrasDuration = appointment.addons.reduce(
+            (total: number, addon: { duration?: number }) => total + Number(addon.duration || 0),
+            0
+          );
+          return {
+            ...appointment,
+            durationMinutes:
+              durationOverrides.get(appointment.id)?.durationMinutes || baseDuration + extrasDuration,
+            hasManualDuration: durationOverrides.has(appointment.id),
+          };
+        });
 
         const effectiveClient = {
           id: clientUser?.id || userId || "client-id",
@@ -162,8 +179,9 @@ export async function GET(req: Request) {
     const allIds = Array.from(
       new Set([...allDayAppointments, ...upcomingAppointments].map((a) => a.id).filter(Boolean))
     );
-    const [addonsMap, monthlySummaryData] = await Promise.all([
+    const [addonsMap, durationOverrides, monthlySummaryData] = await Promise.all([
       getAddonsByAppointmentIds(allIds),
+      getDurationOverrides(allIds),
       monthlyPromise,
     ]);
 
@@ -172,12 +190,17 @@ export async function GET(req: Request) {
         const addons = addonsMap.get(apt.id) || [];
         const basePrice = Number(apt.service?.price || 0);
         const extraPrice = addons.reduce((acc, a) => acc + Number(a.price || 0), 0);
+        const baseDuration = Number(apt.service?.duration || 0);
+        const extrasDuration = addons.reduce((acc, addon) => acc + Number(addon.duration || 0), 0);
         return {
           ...apt,
           addons,
           basePrice,
           extraPrice,
           totalPrice: basePrice + extraPrice,
+          durationMinutes:
+            durationOverrides.get(apt.id)?.durationMinutes || baseDuration + extrasDuration,
+          hasManualDuration: durationOverrides.has(apt.id),
         };
       });
 

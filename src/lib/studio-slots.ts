@@ -76,6 +76,32 @@ export function doesBookingOccupySlot(
 }
 
 /**
+ * Retorna o bloco oficial que contém um horário. A duração informada no
+ * atendimento não estende o bloqueio para a próxima janela da grade.
+ */
+export function getOwningSlot(timeHHMM: string, orderedSlots: string[]): string | null {
+  const time = toMinutes(timeHHMM);
+  return (
+    orderedSlots.find((slot) => {
+      const start = toMinutes(slot);
+      const end = getSlotWindowEndMinutes(slot, orderedSlots);
+      return time >= start && time < end;
+    }) || null
+  );
+}
+
+/** Dois horários conflitam somente quando pertencem ao mesmo bloco oficial. */
+export function doTimesShareSlot(
+  firstTime: string,
+  secondTime: string,
+  orderedSlots: string[]
+): boolean {
+  const firstSlot = getOwningSlot(firstTime, orderedSlots);
+  const secondSlot = getOwningSlot(secondTime, orderedSlots);
+  return Boolean(firstSlot && secondSlot && firstSlot === secondSlot);
+}
+
+/**
  * Para o Cliente Balcão (presencial), um horário só é considerado passado após o fim
  * da janela daquele atendimento (ex.: às 15:43, o horário das 15:00 vai até 16:00 e
  * permanece liberado para o barbeiro registrar no balcão).

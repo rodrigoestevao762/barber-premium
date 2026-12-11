@@ -29,11 +29,31 @@ type CategoryType = "todos" | "combo" | "corte" | "barba" | "estetica";
 type ViewMode = "cards" | "lista";
 
 const CATEGORIES: { id: CategoryType; label: string; icon: any; count: number }[] = [
-  { id: "todos", label: "Todos os Serviços", icon: Sparkle, count: 11 },
-  { id: "combo", label: "Combos & Rituais", icon: Crown, count: 3 },
-  { id: "corte", label: "Cortes de Precisão", icon: Sparkles, count: 3 },
-  { id: "barba", label: "Barba & Cuidados", icon: Flame, count: 2 },
-  { id: "estetica", label: "Estética & Cuidado", icon: ShieldCheck, count: 3 },
+  { id: "todos", label: "Todos os Serviços", icon: Sparkle, count: OFFICIAL_SERVICES.length },
+  {
+    id: "combo",
+    label: "Combos & Rituais",
+    icon: Crown,
+    count: OFFICIAL_SERVICES.filter((s) => s.category === "combo").length,
+  },
+  {
+    id: "corte",
+    label: "Cortes de Precisão",
+    icon: Sparkles,
+    count: OFFICIAL_SERVICES.filter((s) => s.category === "corte").length,
+  },
+  {
+    id: "barba",
+    label: "Barba & Cuidados",
+    icon: Flame,
+    count: OFFICIAL_SERVICES.filter((s) => s.category === "barba").length,
+  },
+  {
+    id: "estetica",
+    label: "Estética & Cuidado",
+    icon: ShieldCheck,
+    count: OFFICIAL_SERVICES.filter((s) => s.category === "estetica").length,
+  },
 ];
 
 const WHATSAPP_CONCIERGE = "https://wa.me/5569993783204?text=Ol%C3%A1%20Lucas!%20Gostaria%20de%20tirar%20d%C3%BAvidas%20sobre%20os%20servi%C3%A7os%20do%20LAS%20Barber%20Studio.";
@@ -56,7 +76,10 @@ export default function ServicesMenuSection({ onSelectService }: ServicesMenuSec
   }, [activeCategory, searchTerm]);
 
   // Combo destaque para o spotlight
-  const comboDestaque = OFFICIAL_SERVICES.find((s) => s.id === "combo-corte-barba-sobrancelha") || OFFICIAL_SERVICES[0];
+  const comboDestaque =
+    OFFICIAL_SERVICES.find((s) => s.id === "combo-completo") ||
+    OFFICIAL_SERVICES.find((s) => s.id === "combo-corte-barba-sobrancelha") ||
+    OFFICIAL_SERVICES[0];
 
   return (
     <section id="servicos" className="py-24 md:py-32 px-4 sm:px-6 md:px-12 bg-[#050608] relative overflow-hidden">
@@ -119,10 +142,10 @@ export default function ServicesMenuSection({ onSelectService }: ServicesMenuSec
               </div>
               <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-xs font-mono text-gray-200">
                 <span className="flex items-center gap-1.5 bg-black/80 backdrop-blur-md px-3 py-1 rounded-lg border border-white/10">
-                  <Clock className="w-3.5 h-3.5 text-[#DFBA73]" /> 75 Minutos de Imersão
+                  <Clock className="w-3.5 h-3.5 text-[#DFBA73]" /> {comboDestaque.duration} Minutos de Imersão
                 </span>
                 <span className="bg-gradient-to-r from-[#F5D799] to-[#DFBA73] text-black font-bold px-3 py-1 rounded-lg shadow-md shadow-[#DFBA73]/20">
-                  Top 1 Recomendado
+                  Novo Combo Completo
                 </span>
               </div>
             </div>
@@ -135,10 +158,10 @@ export default function ServicesMenuSection({ onSelectService }: ServicesMenuSec
                   <span>Experiência Suprema da Casa</span>
                 </div>
                 <h3 className="text-2xl sm:text-3xl md:text-4xl font-serif text-white font-normal leading-tight">
-                  Combo Completo <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#F5D799] via-[#DFBA73] to-[#B88B38] italic font-semibold">(Corte + Barba + Sobrancelha)</span>
+                  Combo Completo <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#F5D799] via-[#DFBA73] to-[#B88B38] italic font-semibold">(Corte + Barba + Sobrancelha + Depilação de Nariz)</span>
                 </h3>
                 <p className="text-gray-300 text-sm sm:text-base font-light leading-relaxed">
-                  O protocolo essencial de alinhamento masculino do LAS Studio. Desfrute de corte capilar de precisão sob medida, barba desenhada na toalha aquecida com navalha clássica e alinhamento de sobrancelha com total discrição.
+                  O protocolo definitivo de alinhamento masculino do LAS Studio. Corte capilar de precisão sob medida, barba desenhada na toalha aquecida, sobrancelha alinhada e depilação higiênica de nariz e orelha — mantendo também os combos tradicionais logo abaixo.
                 </p>
               </div>
 
@@ -154,7 +177,7 @@ export default function ServicesMenuSection({ onSelectService }: ServicesMenuSec
                 </div>
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-[#DFBA73] shrink-0" />
-                  <span>Alinhamento de sobrancelha com discrição masculina</span>
+                  <span>Sobrancelha alinhada + depilação de nariz</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-[#DFBA73] shrink-0" />
@@ -170,10 +193,10 @@ export default function ServicesMenuSection({ onSelectService }: ServicesMenuSec
                   </span>
                   <div className="flex items-baseline gap-2">
                     <span className="text-3xl sm:text-4xl font-serif font-bold text-transparent bg-clip-text bg-gradient-to-r from-[#F5D799] via-[#DFBA73] to-[#B88B38]">
-                      R$ 100,00
+                      R$ {comboDestaque.price.toFixed(2).replace(".", ",")}
                     </span>
                     <span className="text-xs font-mono text-gray-400">
-                      / 75 min
+                      / {comboDestaque.duration} min
                     </span>
                   </div>
                 </div>
@@ -184,7 +207,7 @@ export default function ServicesMenuSection({ onSelectService }: ServicesMenuSec
                     className="flex items-center gap-2 px-6 py-3.5 rounded-xl bg-gradient-to-r from-[#F5D799] via-[#DFBA73] to-[#B88B38] hover:brightness-110 text-black font-bold text-xs uppercase font-mono tracking-wider transition-all duration-300 shadow-xl shadow-[#DFBA73]/25 group cursor-pointer"
                   >
                     <Calendar className="w-4 h-4" />
-                    <span>Reservar Combo (Corte + Barba + Sobrancelha)</span>
+                    <span>Reservar Combo Completo</span>
                     <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
                   </button>
 

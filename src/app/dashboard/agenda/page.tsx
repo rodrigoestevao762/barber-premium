@@ -16,6 +16,7 @@ import { checkDayStatus } from '@/lib/holidays';
 import { LunchBreakControl } from '@/components/LunchBreakControl';
 import { WalkInTimePicker } from '@/components/WalkInTimePicker';
 import { ExtraServiceModal } from '@/components/ExtraServiceModal';
+import { DurationAdjustModal } from '@/components/DurationAdjustModal';
 import { getDefaultWalkInSlot } from '@/lib/studio-slots';
 import { getCachedValue, setCachedValue, invalidateCachePrefix } from '@/lib/client-cache';
 
@@ -68,6 +69,7 @@ export default function AgendaPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createErrorMsg, setCreateErrorMsg] = useState("");
   const [extraServiceApt, setExtraServiceApt] = useState<any | null>(null);
+  const [durationApt, setDurationApt] = useState<any | null>(null);
 
   // Modal Alterar / Editar Agendamento
   const [editingApt, setEditingApt] = useState<any | null>(null);
@@ -741,6 +743,12 @@ export default function AgendaPage() {
                         <span>•</span>
                         <span className="text-[#DFBA73] font-mono font-bold">R$ {cutPrice.toFixed(2).replace(".", ",")}</span>
                         <span>•</span>
+                        <span className="text-gray-300 font-mono inline-flex items-center gap-1">
+                          <Clock className="w-3 h-3 text-[#DFBA73]" />
+                          {Number(apt.durationMinutes || apt.service?.duration || 35)} min
+                          {apt.hasManualDuration ? " (ajustado)" : ""}
+                        </span>
+                        <span>•</span>
                         <span className="text-gray-500 font-mono">{apt.user?.phone || "Sem tel"}</span>
                       </div>
                       {addons.length > 0 && (
@@ -791,6 +799,18 @@ export default function AgendaPage() {
 
                     {/* Ações do Barbeiro */}
                     <div className="flex items-center gap-2 flex-wrap">
+                      {apt.status !== 'CANCELLED' && (
+                        <button
+                          type="button"
+                          onClick={() => setDurationApt(apt)}
+                          className="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-[#DFBA73] hover:text-black border border-white/10 text-gray-300 text-xs font-semibold transition-all flex items-center gap-1 shrink-0 cursor-pointer"
+                          title="Ajustar manualmente os minutos deste atendimento"
+                        >
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>Tempo</span>
+                        </button>
+                      )}
+
                       {apt.status !== 'CANCELLED' && (
                         <button
                           type="button"
@@ -1248,6 +1268,15 @@ export default function AgendaPage() {
       <ExtraServiceModal
         appointment={extraServiceApt}
         onClose={() => setExtraServiceApt(null)}
+        onUpdated={async (msg) => {
+          await fetchAgenda();
+          if (msg) setToastMessage(msg);
+        }}
+      />
+
+      <DurationAdjustModal
+        appointment={durationApt}
+        onClose={() => setDurationApt(null)}
         onUpdated={async (msg) => {
           await fetchAgenda();
           if (msg) setToastMessage(msg);

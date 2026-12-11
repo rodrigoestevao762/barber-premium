@@ -554,7 +554,11 @@ export default function ClientDashboard() {
                       </div>
 
                       <h3 className="text-2xl sm:text-3xl font-serif text-white mb-2">
-                        {upcomingApt.service?.name} · R$ {upcomingApt.service?.price}
+                        {upcomingApt.service?.name}
+                        {Array.isArray(upcomingApt.addons) && upcomingApt.addons.length > 0
+                          ? ` + ${upcomingApt.addons.map((a: any) => a.serviceName).join(" + ")}`
+                          : ""}{" "}
+                        · R$ {Number(upcomingApt.totalPrice ?? upcomingApt.service?.price ?? 0).toFixed(2).replace(".", ",")}
                       </h3>
 
                       <p className="text-sm text-gray-200 flex items-center gap-2 font-mono">
@@ -562,6 +566,9 @@ export default function ClientDashboard() {
                         <strong>
                           {new Date(upcomingApt.date).toLocaleDateString("pt-BR")} às {getDisplayTime(upcomingApt.date)}
                         </strong>
+                        {upcomingApt.durationMinutes ? (
+                          <span className="text-xs text-[#F5D799]">({upcomingApt.durationMinutes} min)</span>
+                        ) : null}
                       </p>
 
                       <p className="text-xs text-gray-300 mt-2">
@@ -685,11 +692,17 @@ export default function ClientDashboard() {
                           </div>
                           <div>
                             <div className="flex items-center gap-2 flex-wrap">
-                              <h4 className="text-base font-serif text-white">{apt.service?.name}</h4>
+                              <h4 className="text-base font-serif text-white">
+                                {apt.service?.name}
+                                {Array.isArray(apt.addons) && apt.addons.length > 0
+                                  ? ` + ${apt.addons.map((a: any) => a.serviceName).join(" + ")}`
+                                  : ""}
+                              </h4>
                               {getStatusBadge(apt.status)}
                             </div>
                             <p className="text-xs text-gray-400 mt-0.5">
                               Barbeiro: <strong className="text-gray-300">{apt.barber?.name || "Lucas Augusto (Master Barber)"}</strong>
+                              {apt.durationMinutes ? ` • ${apt.durationMinutes} min` : ""}
                             </p>
                           </div>
                         </div>
@@ -697,7 +710,7 @@ export default function ClientDashboard() {
                         <div className="flex flex-wrap items-center justify-between md:justify-end gap-3 sm:gap-4 border-t md:border-t-0 pt-3 md:pt-0 border-white/5">
                           <div className="text-left md:text-right">
                             <p className="text-[#DFBA73] font-mono text-sm font-bold">
-                              R$ {apt.service?.price}
+                              R$ {Number(apt.totalPrice ?? apt.service?.price ?? 0).toFixed(2).replace(".", ",")}
                             </p>
                             <p className="text-xs text-gray-300 font-mono">
                               {new Date(apt.date).toLocaleDateString("pt-BR")} às {getDisplayTime(apt.date)}

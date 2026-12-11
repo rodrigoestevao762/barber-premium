@@ -4,7 +4,8 @@ const bcrypt = require('bcryptjs');
 const prisma = new PrismaClient();
 
 const OFFICIAL_SERVICES = [
-  { id: "combo-corte-barba-sobrancelha", name: "Combo Completo: Corte + Barba + Sobrancelha", description: "Alinhamento estético completo com corte refinado, barba desenhada na navalha e sobrancelha harmonizada.", price: 100, duration: 75 },
+  { id: "combo-corte-barba-sobrancelha", name: "Corte + Barba + Sobrancelha", description: "Alinhamento estético completo com corte refinado, barba desenhada na navalha e sobrancelha harmonizada.", price: 100, duration: 75 },
+  { id: "combo-completo", name: "Combo Completo", description: "Corte, barba, sobrancelha e depilação de nariz para um acabamento completo.", price: 120, duration: 90 },
   { id: "combo-corte-barba", name: "Corte + Barba", description: "Corte personalizado aliado à barba modelada com acabamento na navalha e hidratação.", price: 95, duration: 65 },
   { id: "combo-corte-sobrancelha", name: "Corte + Sobrancelha", description: "Corte de precisão combinado ao alinhamento discreto de sobrancelha na navalha.", price: 65, duration: 45 },
   { id: "corte-cabelo", name: "Corte de Cabelo", description: "Corte personalizado com máquina e tesoura, acabamento na navalha e finalização premium.", price: 45, duration: 35 },

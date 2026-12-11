@@ -18,6 +18,7 @@ import { getDisplayTime } from "@/lib/timezone";
 import { LunchBreakControl } from "@/components/LunchBreakControl";
 import { WalkInTimePicker } from "@/components/WalkInTimePicker";
 import { ExtraServiceModal } from "@/components/ExtraServiceModal";
+import { DurationAdjustModal } from "@/components/DurationAdjustModal";
 import { getDefaultWalkInSlot } from "@/lib/studio-slots";
 import { getCachedValue, setCachedValue, invalidateCachePrefix } from "@/lib/client-cache";
 
@@ -55,6 +56,7 @@ export default function DashboardPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [walkInError, setWalkInError] = useState<string | null>(null);
   const [extraServiceApt, setExtraServiceApt] = useState<any | null>(null);
+  const [durationApt, setDurationApt] = useState<any | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -621,6 +623,11 @@ export default function DashboardPage() {
                   <span className="flex items-center gap-1.5 bg-[#DFBA73]/15 text-[#F5D799] px-2.5 py-1 rounded-lg border border-[#DFBA73]/30 font-bold">
                     <DollarSign className="w-3.5 h-3.5" /> Total: R$ {Number(nextApt.totalPrice ?? nextApt.service?.price ?? 0).toFixed(2).replace(".", ",")}
                   </span>
+                  <span className="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/10 text-gray-200">
+                    <Clock className="w-3.5 h-3.5 text-[#DFBA73]" />
+                    {Number(nextApt.durationMinutes || nextApt.service?.duration || 35)} min
+                    {nextApt.hasManualDuration ? " (ajustado)" : ""}
+                  </span>
                   {nextApt.paymentMethod && (
                     <span className="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-lg border border-white/10">
                       <CreditCard className="w-3.5 h-3.5 text-[#DFBA73]" /> Pagamento: <strong className="text-white">{nextApt.paymentMethod}</strong>
@@ -656,6 +663,14 @@ export default function DashboardPage() {
                 className="px-4 py-3 rounded-xl bg-white/5 border border-[#DFBA73]/35 hover:bg-[#DFBA73]/15 text-[#F5D799] transition-all text-xs font-mono font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-4 h-4" /> Serviço Extra
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDurationApt(nextApt)}
+                className="px-4 py-3 rounded-xl bg-white/5 border border-white/15 hover:border-[#DFBA73]/50 hover:text-[#F5D799] text-gray-200 transition-all text-xs font-mono font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+              >
+                <Clock className="w-4 h-4 text-[#DFBA73]" /> Tempo
               </button>
 
               <button
@@ -995,6 +1010,12 @@ export default function DashboardPage() {
                         <span>•</span>
                         <span className="text-[#DFBA73] font-mono font-bold">R$ {cutPrice.toFixed(2).replace(".", ",")}</span>
                         <span>•</span>
+                        <span className="text-gray-300 font-mono inline-flex items-center gap-1">
+                          <Clock className="w-3 h-3 text-[#DFBA73]" />
+                          {Number(apt.durationMinutes || apt.service?.duration || 35)} min
+                          {apt.hasManualDuration ? " (ajustado)" : ""}
+                        </span>
+                        <span>•</span>
                         <span className="text-gray-500 font-mono">{apt.user?.phone || "Sem tel"}</span>
                       </div>
                       {addons.length > 0 && (
@@ -1045,6 +1066,18 @@ export default function DashboardPage() {
 
                     {/* Ações */}
                     <div className="flex items-center gap-2 flex-wrap">
+                      {apt.status !== 'CANCELLED' && (
+                        <button
+                          type="button"
+                          onClick={() => setDurationApt(apt)}
+                          className="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-[#DFBA73] hover:text-black border border-white/10 text-gray-300 text-xs font-semibold transition-all flex items-center gap-1 shrink-0 cursor-pointer"
+                          title="Ajustar manualmente a duração deste atendimento"
+                        >
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>Tempo</span>
+                        </button>
+                      )}
+
                       {apt.status !== 'CANCELLED' && (
                         <button
                           type="button"
@@ -1414,6 +1447,15 @@ export default function DashboardPage() {
       <ExtraServiceModal
         appointment={extraServiceApt}
         onClose={() => setExtraServiceApt(null)}
+        onUpdated={async (msg) => {
+          await fetchDashboard();
+          if (msg) setToastMessage(msg);
+        }}
+      />
+
+      <DurationAdjustModal
+        appointment={durationApt}
+        onClose={() => setDurationApt(null)}
         onUpdated={async (msg) => {
           await fetchDashboard();
           if (msg) setToastMessage(msg);

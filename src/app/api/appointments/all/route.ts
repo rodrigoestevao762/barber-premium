@@ -4,6 +4,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getAllStoredAppointments } from '@/lib/appointments-store';
 import { enrichAppointmentsWithAddons } from '@/lib/appointment-addons';
+import { getDurationOverrides } from '@/lib/appointment-timing';
 
 export async function GET() {
   try {
@@ -48,8 +49,26 @@ export async function GET() {
        return apt;
     });
 
-    const enriched = await enrichAppointmentsWithAddons(appointmentsWithDuration);
-    return NextResponse.json(enriched);
+    const [enriched, durationOverrides] = await Promise.all([
+      enrichAppointmentsWithAddons(appointmentsWithDuration),
+      getDurationOverrides(appointmentsWithDuration.map((apt) => apt.id)),
+    ]);
+
+    const withTiming = enriched.map((apt) => {
+      const baseDuration = Number(apt.service?.duration || 0);
+      const extrasDuration = (apt.addons || []).reduce(
+        (total: number, addon: { duration?: number }) => total + Number(addon.duration || 0),
+        0
+      );
+      return {
+        ...apt,
+        durationMinutes:
+          durationOverrides.get(apt.id)?.durationMinutes || baseDuration + extrasDuration,
+        hasManualDuration: durationOverrides.has(apt.id),
+      };
+    });
+
+    return NextResponse.json(withTiming);
   } catch (error) {
     return NextResponse.json({ error: 'Erro ao buscar' }, { status: 500 });
   }

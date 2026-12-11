@@ -2,16 +2,17 @@ import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import bcrypt from 'bcryptjs';
 import { BARBERS, getBarberById } from '@/lib/barbers';
-import { OFFICIAL_SERVICES } from '@/lib/services';
+import { OFFICIAL_SERVICES, type ServiceItem } from '@/lib/services';
 import { getServiceById } from '@/lib/services';
 import { addStoredAppointment, getAllStoredAppointments, getAppointmentsForDate } from '@/lib/appointments-store';
-import { enrichAppointmentsWithAddons } from '@/lib/appointment-addons';
+import { addAppointmentAddon, enrichAppointmentsWithAddons } from '@/lib/appointment-addons';
+import { getDurationOverrides } from '@/lib/appointment-timing';
 import { upsertStoredUser } from '@/lib/users-store';
 import { getBrazilNow, getBrazilDateAndTimeString, parseBrazilDateTime, formatAptTimeToHHMM } from '@/lib/timezone';
 import { checkDayStatusDB, getDayScheduleDB } from '@/lib/studio-schedule';
 import { isBarberAvailable } from '@/lib/barber-availability';
 import { sendAppointmentConfirmationEmail, sendNewBookingNotificationToBarber } from '@/lib/resend';
-import { getBaseSlotsForDate, doesBookingOccupySlot, hasWalkInSlotEnded } from '@/lib/studio-slots';
+import { getBaseSlotsForDate, doTimesShareSlot, hasWalkInSlotEnded } from '@/lib/studio-slots';
 
 export async function POST(req: Request) {
   try {
@@ -26,7 +27,8 @@ export async function POST(req: Request) {
       clientPhone, 
       clientPassword, 
       status: reqStatus, 
-      paymentMethod 
+      paymentMethod,
+      addonServiceIds
     } = body;
 
     const appointmentStatus = reqStatus || (isWalkIn ? "COMPLETED" : "PENDING");
@@ -116,10 +118,8 @@ export async function POST(req: Request) {
         .forEach((a) => existingTimes.push(formatAptTimeToHHMM(a.date)));
     }
 
-    const isConflict = existingTimes.some(
-      (bt) =>
-        doesBookingOccupySlot(bt, requestedBrazil.time, daySlots) ||
-        doesBookingOccupySlot(requestedBrazil.time, bt, daySlots)
+    const isConflict = existingTimes.some((bt) =>
+      doTimesShareSlot(bt, requestedBrazil.time, daySlots)
     );
 
     if (isConflict) {
@@ -128,6 +128,17 @@ export async function POST(req: Request) {
         { status: 409 }
       );
     }
+
+    const selectedAddonIds = Array.from(
+      new Set(
+        (Array.isArray(addonServiceIds) ? addonServiceIds : [])
+          .map((id) => String(id || ""))
+          .filter((id) => id && id !== matchedService.id)
+      )
+    );
+    const selectedAddons = selectedAddonIds
+      .map((id) => getServiceById(id))
+      .filter((service): service is ServiceItem => Boolean(service && !service.isCombo));
 
     const rawPhone = (clientPhone || "").trim();
     const cleanPhoneRaw = rawPhone.replace(/\D/g, "");
@@ -315,6 +326,26 @@ export async function POST(req: Request) {
       phone: cleanPhone || rawPhone,
     };
 
+    const savedAddons = await Promise.all(
+      selectedAddons.map((addon) =>
+        addAppointmentAddon({
+          appointmentId: newAppointmentId,
+          serviceId: addon.id,
+          serviceName: addon.name,
+          price: addon.price,
+          duration: addon.duration,
+        })
+      )
+    );
+
+    const combinedServices = [matchedService, ...selectedAddons];
+    const combinedServiceName = combinedServices.map((s) => s.name).join(" + ");
+    const combinedTotalPrice = combinedServices.reduce((acc, s) => acc + Number(s.price || 0), 0);
+    const combinedTotalDuration = combinedServices.reduce(
+      (acc, s) => acc + Number(s.duration || 0),
+      0
+    );
+
     // 4. DISPARO DE NOTIFICAÇÕES POR E-MAIL RESEND (CLIENTE VIP + BARBEIRO)
     try {
       const requestedBrazilEmail = getBrazilDateAndTimeString(appointmentDate);
@@ -328,9 +359,9 @@ export async function POST(req: Request) {
           to: formattedEmail,
           clientName: effectiveClient.name,
           barberName: assignedBarber.name,
-          serviceName: matchedService.name,
-          servicePrice: matchedService.price,
-          serviceDuration: matchedService.duration,
+          serviceName: combinedServiceName,
+          servicePrice: combinedTotalPrice,
+          serviceDuration: combinedTotalDuration,
           appointmentDate: displayDate,
           appointmentTime: displayTime,
           paymentMethod: paymentMethod || "PIX",
@@ -347,8 +378,8 @@ export async function POST(req: Request) {
         clientName: effectiveClient.name,
         clientPhone: effectiveClient.phone || rawPhone,
         clientEmail: formattedEmail || undefined,
-        serviceName: matchedService.name,
-        servicePrice: matchedService.price,
+        serviceName: combinedServiceName,
+        servicePrice: combinedTotalPrice,
         appointmentDate: displayDate,
         appointmentTime: displayTime,
         paymentMethod: paymentMethod || "PIX",
@@ -364,6 +395,9 @@ export async function POST(req: Request) {
         ...(dbAppointment || storedAppointment),
         barber: assignedBarber,
         service: matchedService,
+        addons: savedAddons,
+        totalPrice: combinedTotalPrice,
+        durationMinutes: combinedTotalDuration,
       },
       barber: assignedBarber,
       client: {
