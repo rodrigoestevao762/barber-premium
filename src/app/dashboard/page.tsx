@@ -19,6 +19,7 @@ import { LunchBreakControl } from "@/components/LunchBreakControl";
 import { WalkInTimePicker } from "@/components/WalkInTimePicker";
 import { ExtraServiceModal } from "@/components/ExtraServiceModal";
 import { DurationAdjustModal } from "@/components/DurationAdjustModal";
+import { FutureTimeOffModal } from "@/components/FutureTimeOffModal";
 import { getDefaultWalkInSlot } from "@/lib/studio-slots";
 import { getCachedValue, setCachedValue, invalidateCachePrefix } from "@/lib/client-cache";
 
@@ -57,6 +58,7 @@ export default function DashboardPage() {
   const [walkInError, setWalkInError] = useState<string | null>(null);
   const [extraServiceApt, setExtraServiceApt] = useState<any | null>(null);
   const [durationApt, setDurationApt] = useState<any | null>(null);
+  const [isTimeOffModalOpen, setIsTimeOffModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -564,6 +566,16 @@ export default function DashboardPage() {
               <option value="19:00" className="bg-[#080A0E] text-white">Encerrar às 19:00</option>
             </select>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setIsTimeOffModalOpen(true)}
+            className="px-4 py-3 rounded-2xl font-bold uppercase tracking-wider text-xs font-mono transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer bg-[#DFBA73]/15 text-[#F5D799] border border-[#DFBA73]/40 hover:bg-[#DFBA73] hover:text-black shadow-md"
+            title="Programar folgas em datas futuras sem esperar o dia"
+          >
+            <Calendar className="w-4 h-4" />
+            <span>Folga Futura</span>
+          </button>
 
           <button
             onClick={toggleOwnerAvailability}
@@ -1458,6 +1470,27 @@ export default function DashboardPage() {
         onClose={() => setDurationApt(null)}
         onUpdated={async (msg) => {
           await fetchDashboard();
+          if (msg) setToastMessage(msg);
+        }}
+      />
+
+      <FutureTimeOffModal
+        isOpen={isTimeOffModalOpen}
+        onClose={() => setIsTimeOffModalOpen(false)}
+        onChanged={async (affectedDates, msg) => {
+          if (affectedDates.includes(selectedDate)) {
+            const res = await fetch(`/api/barbers?date=${selectedDate}&t=${Date.now()}`, {
+              cache: "no-store",
+            }).catch(() => null);
+            if (res?.ok) {
+              const data = await res.json();
+              const list = Array.isArray(data) ? data : data?.barbers || [];
+              const owner = list.find(
+                (b: any) => b.id === "barbeiro-lucas" || b.id === "barbeiro-dono"
+              );
+              if (owner) setIsOwnerAvailable(owner.isAvailable !== false);
+            }
+          }
           if (msg) setToastMessage(msg);
         }}
       />
