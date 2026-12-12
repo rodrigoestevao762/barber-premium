@@ -198,7 +198,7 @@ export function WalkInTimePicker({
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-4 sm:grid-cols-5 gap-1.5">
+            <div className="grid grid-cols-4 sm:grid-cols-5 gap-1.5 max-h-56 overflow-y-auto pr-1">
               {orderedSlots.map((slot) => {
                 const isSelected = time === slot;
                 const isPast =

@@ -112,26 +112,40 @@ export function setEarlyClosingTime(dateStr: string, time: string | null): void 
 export const DEFAULT_SCHEDULE_ID = "DEFAULT";
 export const NO_LUNCH_OVERRIDE = "NONE";
 
+function parseTimeToMinutes(hhmm: string): number {
+  const [hStr, mStr] = hhmm.trim().split(":");
+  const h = parseInt(hStr || "", 10);
+  const m = parseInt(mStr || "0", 10);
+  if (Number.isNaN(h) || Number.isNaN(m)) return Number.NaN;
+  return h * 60 + m;
+}
+
+function formatMinutesToHHMM(totalMinutes: number): string {
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
 /**
- * Converte uma string de pausa de almoço em slots HH:MM bloqueados.
+ * Converte uma string de pausa de almoço em slots HH:MM de 30 em 30 minutos.
  * Suporta formatos:
- * - "13:00" -> ["13:00"]
- * - "12:00-14:00" -> ["12:00", "13:00"]
- * - "13:00-15:00" -> ["13:00", "14:00"]
- * - "12:00,13:00" -> ["12:00", "13:00"]
+ * - "13:00" (13:00 às 14:00) -> ["13:00", "13:30"]
+ * - "13:30" -> ["13:30"]
+ * - "12:00-14:00" -> ["12:00", "12:30", "13:00", "13:30"]
+ * - "13:00-15:00" -> ["13:00", "13:30", "14:00", "14:30"]
  * - "NONE" / null -> []
  */
 export function parseLunchBreakSlots(lunchTime: string | null | undefined): string[] {
   if (!lunchTime || lunchTime === NO_LUNCH_OVERRIDE) return [];
 
   if (lunchTime.includes("-")) {
-    const [start, end] = lunchTime.split("-");
-    const startHour = parseInt(start.split(":")[0], 10);
-    const endHour = parseInt(end.split(":")[0], 10);
-    if (Number.isNaN(startHour) || Number.isNaN(endHour)) return [];
+    const [startStr, endStr] = lunchTime.split("-");
+    const startMin = parseTimeToMinutes(startStr);
+    const endMin = parseTimeToMinutes(endStr);
+    if (Number.isNaN(startMin) || Number.isNaN(endMin) || startMin >= endMin) return [];
     const slots: string[] = [];
-    for (let h = startHour; h < endHour; h++) {
-      slots.push(`${String(h).padStart(2, "0")}:00`);
+    for (let min = startMin; min < endMin; min += 30) {
+      slots.push(formatMinutesToHHMM(min));
     }
     return slots;
   }
@@ -140,7 +154,12 @@ export function parseLunchBreakSlots(lunchTime: string | null | undefined): stri
     return lunchTime.split(",").map((s) => s.trim()).filter(Boolean);
   }
 
-  return [lunchTime];
+  const singleMin = parseTimeToMinutes(lunchTime);
+  if (!Number.isNaN(singleMin) && lunchTime.trim().endsWith(":00")) {
+    return [formatMinutesToHHMM(singleMin), formatMinutesToHHMM(singleMin + 30)];
+  }
+
+  return [lunchTime.trim()];
 }
 
 /**
