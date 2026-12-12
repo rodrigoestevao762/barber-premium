@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { setDateClosedDB } from "@/lib/studio-schedule";
 import { getBrazilNow, formatAptTimeToHHMM } from "@/lib/timezone";
+import { enrichAppointmentsWithWalkInMeta } from "@/lib/walkin-meta";
 
 export const dynamic = "force-dynamic";
 
@@ -111,10 +112,11 @@ export async function POST(req: Request) {
           date: { gte: rangeStart, lte: rangeEnd },
           status: { in: ["PENDING", "CONFIRMED", "RESCHEDULE_REQUESTED"] },
         },
-        include: { user: { select: { name: true } } },
+        include: { user: { select: { id: true, name: true } } },
         orderBy: { date: "asc" },
       });
-      existingAppointments = booked.map((a) => ({
+      const bookedWithNames = await enrichAppointmentsWithWalkInMeta(booked);
+      existingAppointments = bookedWithNames.map((a) => ({
         id: a.id,
         date: a.date.toISOString(),
         time: formatAptTimeToHHMM(a.date),

@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import prisma from '@/lib/prisma';
 import { getAllStoredUsers } from '@/lib/users-store';
 import { getAllStoredAppointments } from '@/lib/appointments-store';
+import { isWalkInUserRecord, WALKIN_SYSTEM_USER_ID } from '@/lib/walkin-meta';
 import ClientesClientView, { ClientData } from './ClientesClientView';
 
 export default async function ClientesPage() {
@@ -16,15 +17,22 @@ export default async function ClientesPage() {
       prisma.user.findMany({
         where: {
           role: 'CLIENT',
-          NOT: {
-            email: { contains: 'almir', mode: 'insensitive' },
-          },
+          id: { not: WALKIN_SYSTEM_USER_ID },
+          OR: [
+            { AND: [{ email: { not: null } }, { email: { not: '' } }] },
+            { AND: [{ phone: { not: null } }, { phone: { not: '' } }] },
+          ],
+          NOT: [
+            { email: { contains: 'almir', mode: 'insensitive' } },
+            { name: { contains: 'balc', mode: 'insensitive' } },
+          ],
         },
         select: {
           id: true,
           name: true,
           email: true,
           phone: true,
+          role: true,
           createdAt: true,
         },
         orderBy: { createdAt: 'desc' },
@@ -35,7 +43,7 @@ export default async function ClientesPage() {
           date: true,
           createdAt: true,
           service: { select: { name: true } },
-          user: { select: { id: true, name: true, email: true, phone: true } },
+          user: { select: { id: true, name: true, email: true, phone: true, role: true } },
         },
         orderBy: { date: 'desc' },
       }),
@@ -49,6 +57,7 @@ export default async function ClientesPage() {
   if (dbOk) {
     dbClients.forEach((dbU) => {
       if (dbU.id?.includes('almir') || dbU.name?.toLowerCase().includes('almir')) return;
+      if (isWalkInUserRecord(dbU)) return;
       const key = dbU.email?.toLowerCase().trim() || dbU.phone?.replace(/\D/g, "") || dbU.id;
       if (key && !clientsMap.has(key)) {
         clientsMap.set(key, {
@@ -63,7 +72,11 @@ export default async function ClientesPage() {
     });
   } else {
     const storedUsers = getAllStoredUsers().filter(
-      (u) => u.role === 'CLIENT' && !u.id.includes('almir') && !u.name.toLowerCase().includes('almir')
+      (u) =>
+        u.role === 'CLIENT' &&
+        !u.id.includes('almir') &&
+        !u.name.toLowerCase().includes('almir') &&
+        !isWalkInUserRecord(u)
     );
 
     storedUsers.forEach((u) => {
@@ -86,7 +99,7 @@ export default async function ClientesPage() {
   );
 
   effectiveAppointments.forEach((apt) => {
-    if (!apt.user) return;
+    if (!apt.user || isWalkInUserRecord(apt.user)) return;
     const cleanPhone = apt.user.phone ? apt.user.phone.replace(/\D/g, "") : "";
     const email = apt.user.email ? apt.user.email.toLowerCase().trim() : "";
     const key = email || cleanPhone || apt.user.id || apt.user.name;
@@ -96,7 +109,7 @@ export default async function ClientesPage() {
     let client = clientsMap.get(key);
     if (!client && cleanPhone) {
       // Tenta achar por telefone em outro formato
-      for (const [k, c] of clientsMap.entries()) {
+      for (const [, c] of clientsMap.entries()) {
         if (c.phone && c.phone.replace(/\D/g, "") === cleanPhone) {
           client = c;
           break;
@@ -104,18 +117,8 @@ export default async function ClientesPage() {
       }
     }
 
-    if (!client) {
-      const aptDateStr = apt.date ? (apt.date instanceof Date ? apt.date.toISOString() : String(apt.date)) : new Date().toISOString();
-      client = {
-        id: apt.user.id || `c-${Date.now()}`,
-        name: apt.user.name || 'Cliente VIP',
-        email: apt.user.email || null,
-        phone: apt.user.phone || null,
-        createdAt: apt.createdAt ? (apt.createdAt instanceof Date ? apt.createdAt.toISOString() : String(apt.createdAt)) : aptDateStr,
-        totalAppointments: 0,
-      };
-      clientsMap.set(key, client);
-    }
+    // Exibe exclusivamente clientes com cadastro formal (não adiciona avulsos/balcão na aba)
+    if (!client) return;
 
     client.totalAppointments += 1;
 

@@ -5,6 +5,7 @@ import { authOptions } from "@/lib/auth";
 import { getAllStoredAppointments } from '@/lib/appointments-store';
 import { enrichAppointmentsWithAddons } from '@/lib/appointment-addons';
 import { getDurationOverrides } from '@/lib/appointment-timing';
+import { enrichAppointmentsWithWalkInMeta } from '@/lib/walkin-meta';
 
 export async function GET() {
   try {
@@ -49,10 +50,12 @@ export async function GET() {
        return apt;
     });
 
-    const [enriched, durationOverrides] = await Promise.all([
+    const [enriched, durationOverrides, withWalkInNames] = await Promise.all([
       enrichAppointmentsWithAddons(appointmentsWithDuration),
       getDurationOverrides(appointmentsWithDuration.map((apt) => apt.id)),
+      enrichAppointmentsWithWalkInMeta(appointmentsWithDuration),
     ]);
+    const walkInUserById = new Map(withWalkInNames.map((apt) => [apt.id, apt.user]));
 
     const withTiming = enriched.map((apt) => {
       const baseDuration = Number(apt.service?.duration || 0);
@@ -62,6 +65,7 @@ export async function GET() {
       );
       return {
         ...apt,
+        user: walkInUserById.get(apt.id) ?? apt.user,
         durationMinutes:
           durationOverrides.get(apt.id)?.durationMinutes || baseDuration + extrasDuration,
         hasManualDuration: durationOverrides.has(apt.id),

@@ -15,6 +15,7 @@ import { parseBrazilDateTime } from '@/lib/timezone';
 import { getMonthlyFinancialSummary } from '@/lib/financial-summary';
 import { getAddonsByAppointmentIds, enrichAppointmentsWithAddons, getAppointmentTotalPrice } from '@/lib/appointment-addons';
 import { getDurationOverrides } from '@/lib/appointment-timing';
+import { enrichAppointmentsWithWalkInMeta } from '@/lib/walkin-meta';
 
 export const dynamic = 'force-dynamic';
 
@@ -179,11 +180,13 @@ export async function GET(req: Request) {
     const allIds = Array.from(
       new Set([...allDayAppointments, ...upcomingAppointments].map((a) => a.id).filter(Boolean))
     );
-    const [addonsMap, durationOverrides, monthlySummaryData] = await Promise.all([
+    const [addonsMap, durationOverrides, monthlySummaryData, walkInEnriched] = await Promise.all([
       getAddonsByAppointmentIds(allIds),
       getDurationOverrides(allIds),
       monthlyPromise,
+      enrichAppointmentsWithWalkInMeta([...allDayAppointments, ...upcomingAppointments]),
     ]);
+    const walkInUserById = new Map(walkInEnriched.map((a) => [a.id, a.user]));
 
     const attachAddons = (list: any[]) =>
       list.map((apt) => {
@@ -194,6 +197,7 @@ export async function GET(req: Request) {
         const extrasDuration = addons.reduce((acc, addon) => acc + Number(addon.duration || 0), 0);
         return {
           ...apt,
+          user: walkInUserById.get(apt.id) ?? apt.user,
           addons,
           basePrice,
           extraPrice,

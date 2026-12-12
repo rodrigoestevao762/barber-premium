@@ -13,6 +13,12 @@ import { checkDayStatusDB, getDayScheduleDB } from '@/lib/studio-schedule';
 import { isBarberAvailable } from '@/lib/barber-availability';
 import { sendAppointmentConfirmationEmail, sendNewBookingNotificationToBarber } from '@/lib/resend';
 import { getBaseSlotsForDate, doTimesShareSlot, hasWalkInSlotEnded } from '@/lib/studio-slots';
+import {
+  WALKIN_SYSTEM_USER_ID,
+  ensureWalkInSystemUser,
+  setWalkInMeta,
+  enrichAppointmentsWithWalkInMeta,
+} from '@/lib/walkin-meta';
 
 export async function POST(req: Request) {
   try {
@@ -199,7 +205,8 @@ export async function POST(req: Request) {
       } catch (_) {}
 
       // 3.3 Cria/Localiza Usuário no Banco sem risco de colisão P2002
-      const hashedPassword = await bcrypt.hash(finalPassword, 10);
+      // Clientes Balcão NUNCA criam novas contas na tabela User (reutilizam o usuário único de balcão)
+      const isWalkInBooking = Boolean(isWalkIn);
       const hasContactLookup = Boolean(formattedEmail || cleanPhone);
 
       let existingDbClient: any = null;
@@ -215,6 +222,8 @@ export async function POST(req: Request) {
 
         existingDbClient = await prisma.user.findFirst({
           where: {
+            id: { not: WALKIN_SYSTEM_USER_ID },
+            role: { not: "WALKIN" },
             OR: [
               ...(formattedEmail
                 ? [{ email: { equals: formattedEmail, mode: "insensitive" as const } }]
@@ -225,7 +234,9 @@ export async function POST(req: Request) {
         });
       }
 
-      if (existingDbClient) {
+      if (isWalkInBooking) {
+        dbClient = existingDbClient || (await ensureWalkInSystemUser());
+      } else if (existingDbClient) {
         dbClient = existingDbClient;
         // Só atualiza nome de cliente comum se não for conta ADMIN (nunca sobrescreve conta do dono)
         if (existingDbClient.role !== "ADMIN" && resolvedName && resolvedName !== "Cliente Balcão") {
@@ -239,6 +250,7 @@ export async function POST(req: Request) {
           }
         }
       } else {
+        const hashedPassword = await bcrypt.hash(finalPassword, 10);
         try {
           dbClient = await prisma.user.create({
             data: {
@@ -278,6 +290,10 @@ export async function POST(req: Request) {
         },
       });
 
+      if (isWalkInBooking && dbClient.id === WALKIN_SYSTEM_USER_ID) {
+        await setWalkInMeta(newAppointmentId, resolvedName, cleanPhone || rawPhone || null);
+      }
+
       dbSuccess = true;
     } catch (dbErr) {
       console.error("ERRO POSTGRES AO CRIAR AGENDAMENTO:", dbErr);
@@ -288,14 +304,21 @@ export async function POST(req: Request) {
         );
       }
 
-      // Postgres offline — apenas em contingência real persiste no storage local
-      persistentClient = upsertStoredUser({
-        name: resolvedName,
-        email: formattedEmail,
-        phone: cleanPhone || rawPhone,
-        password: finalPassword,
-        role: "CLIENT",
-      });
+      // Postgres offline — apenas em contingência real persiste no storage local (sem salvar balcão como cliente VIP)
+      persistentClient = isWalkIn
+        ? {
+            id: WALKIN_SYSTEM_USER_ID,
+            name: resolvedName,
+            email: null,
+            phone: cleanPhone || rawPhone || null,
+          }
+        : upsertStoredUser({
+            name: resolvedName,
+            email: formattedEmail,
+            phone: cleanPhone || rawPhone,
+            password: finalPassword,
+            role: "CLIENT",
+          });
 
       storedAppointment = addStoredAppointment({
         id: newAppointmentId,
@@ -310,7 +333,7 @@ export async function POST(req: Request) {
         user: {
           id: persistentClient.id,
           name: persistentClient.name,
-          phone: persistentClient.phone || rawPhone || "(69) 99999-9999",
+          phone: persistentClient.phone || rawPhone || (isWalkIn ? undefined : "(69) 99999-9999"),
           email: persistentClient.email || formattedEmail || undefined,
         },
         status: appointmentStatus,
@@ -319,12 +342,21 @@ export async function POST(req: Request) {
       });
     }
 
-    const effectiveClient = dbClient || persistentClient || {
-      id: `u-${Date.now()}`,
-      name: resolvedName,
-      email: formattedEmail,
-      phone: cleanPhone || rawPhone,
-    };
+    const effectiveClient =
+      isWalkIn && dbClient?.id === WALKIN_SYSTEM_USER_ID
+        ? {
+            id: WALKIN_SYSTEM_USER_ID,
+            name: resolvedName,
+            email: null,
+            phone: cleanPhone || rawPhone || null,
+          }
+        : dbClient ||
+          persistentClient || {
+            id: `u-${Date.now()}`,
+            name: resolvedName,
+            email: formattedEmail,
+            phone: cleanPhone || rawPhone,
+          };
 
     const savedAddons = await Promise.all(
       selectedAddons.map((addon) =>
@@ -390,11 +422,14 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       success: true,
-      message: "Agendamento e conta de cliente VIP criados com sucesso!",
+      message: isWalkIn
+        ? "Atendimento balcão registrado com sucesso!"
+        : "Agendamento e conta de cliente VIP criados com sucesso!",
       appointment: {
         ...(dbAppointment || storedAppointment),
         barber: assignedBarber,
         service: matchedService,
+        user: effectiveClient,
         addons: savedAddons,
         totalPrice: combinedTotalPrice,
         durationMinutes: combinedTotalDuration,
@@ -438,8 +473,16 @@ export async function GET(req: Request) {
       .sort((a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime())
       .slice(0, limit);
 
-    const enriched = await enrichAppointmentsWithAddons(finalApts);
-    return NextResponse.json(enriched);
+    const [enrichedWithAddons, enriched] = await Promise.all([
+      enrichAppointmentsWithAddons(finalApts),
+      enrichAppointmentsWithWalkInMeta(finalApts),
+    ]);
+    const walkInById = new Map(enriched.map((a) => [a.id, a.user]));
+    const merged = enrichedWithAddons.map((a) => ({
+      ...a,
+      user: walkInById.get(a.id) ?? a.user,
+    }));
+    return NextResponse.json(merged);
   } catch (error) {
     console.error("Erro ao listar agendamentos:", error);
     return NextResponse.json({ error: "Erro ao buscar agendamentos" }, { status: 500 });
