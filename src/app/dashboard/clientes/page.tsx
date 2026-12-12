@@ -22,10 +22,6 @@ export default async function ClientesPage() {
             { AND: [{ email: { not: null } }, { email: { not: '' } }] },
             { AND: [{ phone: { not: null } }, { phone: { not: '' } }] },
           ],
-          NOT: [
-            { email: { contains: 'almir', mode: 'insensitive' } },
-            { name: { contains: 'balc', mode: 'insensitive' } },
-          ],
         },
         select: {
           id: true,
@@ -56,7 +52,11 @@ export default async function ClientesPage() {
 
   if (dbOk) {
     dbClients.forEach((dbU) => {
-      if (dbU.id?.includes('almir') || dbU.name?.toLowerCase().includes('almir')) return;
+      if (
+        dbU.id?.includes('almir') ||
+        dbU.name?.toLowerCase().includes('almir') ||
+        dbU.email?.toLowerCase().includes('almir')
+      ) return;
       if (isWalkInUserRecord(dbU)) return;
       const key = dbU.email?.toLowerCase().trim() || dbU.phone?.replace(/\D/g, "") || dbU.id;
       if (key && !clientsMap.has(key)) {
