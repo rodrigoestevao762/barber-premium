@@ -5,6 +5,10 @@ import { authOptions } from "@/lib/auth";
 import { updateStoredAppointment, getStoredAppointmentById } from "@/lib/appointments-store";
 import { checkDayStatusDB, getDayScheduleDB } from "@/lib/studio-schedule";
 import { getBrazilNow, parseBrazilDateTime } from "@/lib/timezone";
+import { getAddonsByAppointmentIds } from "@/lib/appointment-addons";
+import { getDurationOverrides } from "@/lib/appointment-timing";
+import { getBookedIntervalsForDate, resolveBaseServiceDuration } from "@/lib/appointment-intervals";
+import { findOverlappingBooking, hasLunchBreakOverlap, toMinutes } from "@/lib/studio-slots";
 
 export async function POST(req: Request) {
   try {
@@ -62,6 +66,34 @@ export async function POST(req: Request) {
 
     if (!apt) {
       return NextResponse.json({ error: "Agendamento não encontrado" }, { status: 404 });
+    }
+
+    const [addonsMap, overridesMap, bookedIntervals] = await Promise.all([
+      getAddonsByAppointmentIds([id]),
+      getDurationOverrides([id]),
+      getBookedIntervalsForDate(requestedDate, id),
+    ]);
+    const baseDur = resolveBaseServiceDuration(apt.serviceId || apt.service?.id, apt.service?.duration);
+    const extrasDur = (addonsMap.get(id) || []).reduce((acc, a) => acc + Number(a.duration || 0), 0);
+    const aptDuration = Math.max(10, Number(overridesMap.get(id)?.durationMinutes || baseDur + extrasDur));
+    const reqStartMin = toMinutes(requestedTime);
+    const reqEndMin = reqStartMin + aptDuration;
+
+    if (hasLunchBreakOverlap(reqStartMin, reqEndMin, daySchedule.lunchBreakSlots)) {
+      return NextResponse.json(
+        { error: "A duração deste atendimento cruza o horário de almoço nessa data." },
+        { status: 400 }
+      );
+    }
+
+    const overlappingBooking = findOverlappingBooking(reqStartMin, reqEndMin, bookedIntervals);
+    if (overlappingBooking) {
+      return NextResponse.json(
+        {
+          error: `Horário indisponível: conflita com atendimento das ${overlappingBooking.startTime} às ${overlappingBooking.endTime}. O próximo encaixe livre começa às ${overlappingBooking.endTime}.`,
+        },
+        { status: 409 }
+      );
     }
 
     // Proteção de permissão: clientes só podem reagendar seus próprios agendamentos

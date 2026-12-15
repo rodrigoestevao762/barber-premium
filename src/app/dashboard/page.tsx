@@ -14,7 +14,7 @@ import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { BARBERS, BarberData } from "@/lib/barbers";
 import { OFFICIAL_SERVICES, ServiceItem } from "@/lib/services";
-import { getDisplayTime } from "@/lib/timezone";
+import { getDisplayTime, getStudioNowComparable } from "@/lib/timezone";
 import { LunchBreakControl } from "@/components/LunchBreakControl";
 import { WalkInTimePicker } from "@/components/WalkInTimePicker";
 import { ExtraServiceModal } from "@/components/ExtraServiceModal";
@@ -392,8 +392,8 @@ export default function DashboardPage() {
 
   const activeChosenService = OFFICIAL_SERVICES.find(s => s.id === selectedServiceId) || OFFICIAL_SERVICES[0];
 
-  // Agendamentos futuros confirmados ou pendentes (ordenados cronologicamente)
-  const minActiveTime = Date.now() - 30 * 60 * 1000;
+  // Agendamentos futuros confirmados ou pendentes (ordenados cronologicamente no fuso de Cacoal-RO)
+  const minActiveTime = getStudioNowComparable().getTime() - 30 * 60 * 1000;
   const upcomingList = (dashboardData.upcomingAppointments || []).filter(
     (a: any) =>
       (a.status === 'CONFIRMED' || a.status === 'PENDING') &&
@@ -1236,6 +1236,7 @@ export default function DashboardPage() {
                 onDateChange={setWalkInDate}
                 onTimeChange={setWalkInTime}
                 onValidityChange={setIsWalkInTimeValid}
+                durationMinutes={activeChosenService.duration}
               />
 
               <div>

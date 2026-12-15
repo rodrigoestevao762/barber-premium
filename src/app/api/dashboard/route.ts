@@ -11,11 +11,13 @@ import {
   getStoredAppointmentById,
   getLocalDateString 
 } from '@/lib/appointments-store';
-import { parseBrazilDateTime } from '@/lib/timezone';
+import { parseBrazilDateTime, getStudioNowComparable } from '@/lib/timezone';
 import { getMonthlyFinancialSummary } from '@/lib/financial-summary';
 import { getAddonsByAppointmentIds, enrichAppointmentsWithAddons, getAppointmentTotalPrice } from '@/lib/appointment-addons';
 import { getDurationOverrides } from '@/lib/appointment-timing';
 import { enrichAppointmentsWithWalkInMeta } from '@/lib/walkin-meta';
+import { getBookedIntervalsForDate, resolveBaseServiceDuration } from '@/lib/appointment-intervals';
+import { findOverlappingBooking, toMinutes } from '@/lib/studio-slots';
 
 export const dynamic = 'force-dynamic';
 
@@ -128,6 +130,7 @@ export async function GET(req: Request) {
     const monthlyPromise = getMonthlyFinancialSummary(dateParam.slice(0, 7), dateParam);
 
     try {
+      const nowComparable = getStudioNowComparable();
       const [dbAppointments, dbUpcoming] = await Promise.all([
         prisma.appointment.findMany({
           where: {
@@ -138,7 +141,7 @@ export async function GET(req: Request) {
         }),
         prisma.appointment.findMany({
           where: {
-            date: { gte: new Date() },
+            date: { gte: nowComparable },
             status: { in: ["PENDING", "CONFIRMED"] },
           },
           include: { service: true, user: true, barber: true },
@@ -163,7 +166,7 @@ export async function GET(req: Request) {
 
     if (!dbOk) {
       const memAll = getAllStoredAppointments();
-      const minTimestamp = Date.now() - 30 * 60 * 1000;
+      const minTimestamp = getStudioNowComparable().getTime() - 30 * 60 * 1000;
       upcomingAppointments = memAll
         .filter((a) =>
           (a.status === 'PENDING' || a.status === 'CONFIRMED') &&
@@ -193,7 +196,10 @@ export async function GET(req: Request) {
         const addons = addonsMap.get(apt.id) || [];
         const basePrice = Number(apt.service?.price || 0);
         const extraPrice = addons.reduce((acc, a) => acc + Number(a.price || 0), 0);
-        const baseDuration = Number(apt.service?.duration || 0);
+        const baseDuration = resolveBaseServiceDuration(
+          apt.serviceId || apt.service?.id,
+          apt.service?.duration
+        );
         const extrasDuration = addons.reduce((acc, addon) => acc + Number(addon.duration || 0), 0);
         return {
           ...apt,
@@ -331,6 +337,38 @@ export async function PATCH(req: Request) {
 
     if (date && time) {
       const parsedNewDate = parseBrazilDateTime(date, time);
+      const [addonsMap, overridesMap, otherIntervals] = await Promise.all([
+        getAddonsByAppointmentIds([id]),
+        getDurationOverrides([id]),
+        getBookedIntervalsForDate(date, id),
+      ]);
+      const currentServiceId = serviceId || undefined;
+      let fallbackDur = 30;
+      try {
+        const cur = await prisma.appointment.findUnique({
+          where: { id },
+          select: { serviceId: true, service: { select: { duration: true } } },
+        });
+        fallbackDur = resolveBaseServiceDuration(
+          currentServiceId || cur?.serviceId,
+          cur?.service?.duration
+        );
+      } catch (_) {}
+      const extrasDur = (addonsMap.get(id) || []).reduce((acc, a) => acc + Number(a.duration || 0), 0);
+      const effectiveDur = Math.max(
+        10,
+        Number(overridesMap.get(id)?.durationMinutes || fallbackDur + extrasDur)
+      );
+      const startMin = toMinutes(time);
+      const overlap = findOverlappingBooking(startMin, startMin + effectiveDur, otherIntervals);
+      if (overlap) {
+        return NextResponse.json(
+          {
+            error: `Horário conflita com ${overlap.clientName || "outro atendimento"} das ${overlap.startTime} às ${overlap.endTime}. Próximo encaixe livre: ${overlap.endTime}.`,
+          },
+          { status: 409 }
+        );
+      }
       try {
         const updated = await prisma.appointment.update({
           where: { id },

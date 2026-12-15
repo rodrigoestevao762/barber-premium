@@ -6,6 +6,7 @@ import { getAllStoredAppointments } from '@/lib/appointments-store';
 import { enrichAppointmentsWithAddons } from '@/lib/appointment-addons';
 import { getDurationOverrides } from '@/lib/appointment-timing';
 import { enrichAppointmentsWithWalkInMeta } from '@/lib/walkin-meta';
+import { resolveBaseServiceDuration } from '@/lib/appointment-intervals';
 
 export async function GET() {
   try {
@@ -58,7 +59,7 @@ export async function GET() {
     const walkInUserById = new Map(withWalkInNames.map((apt) => [apt.id, apt.user]));
 
     const withTiming = enriched.map((apt) => {
-      const baseDuration = Number(apt.service?.duration || 0);
+      const baseDuration = resolveBaseServiceDuration(apt.serviceId || apt.service?.id, apt.service?.duration);
       const extrasDuration = (apt.addons || []).reduce(
         (total: number, addon: { duration?: number }) => total + Number(addon.duration || 0),
         0

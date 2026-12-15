@@ -1111,6 +1111,7 @@ export default function AgendaPage() {
                   onDateChange={setSelectedDate}
                   onTimeChange={setNewTime}
                   onValidityChange={setIsNewTimeValid}
+                  durationMinutes={OFFICIAL_SERVICES.find((s) => s.id === newServiceId)?.duration || 30}
                 />
 
                 <button

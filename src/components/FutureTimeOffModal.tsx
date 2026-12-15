@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { CalendarOff, Calendar, Check, Trash2, X, AlertTriangle } from "lucide-react";
 import { invalidateCachePrefix } from "@/lib/client-cache";
+import { getStudioDateDaysOffset } from "@/lib/timezone";
 
 interface FutureTimeOffModalProps {
   isOpen: boolean;
@@ -12,18 +13,11 @@ interface FutureTimeOffModalProps {
 }
 
 function getTodayStr(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-    d.getDate()
-  ).padStart(2, "0")}`;
+  return getStudioDateDaysOffset(0);
 }
 
 function getTomorrowStr(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-    d.getDate()
-  ).padStart(2, "0")}`;
+  return getStudioDateDaysOffset(1);
 }
 
 function formatDateLabel(dateStr: string): string {

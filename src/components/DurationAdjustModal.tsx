@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Clock, Minus, Plus, RotateCcw, X, Check } from "lucide-react";
 import { invalidateCachePrefix } from "@/lib/client-cache";
+import { formatAptTimeToHHMM } from "@/lib/timezone";
+import { minutesToHHMM, toMinutes } from "@/lib/studio-slots";
 
 interface DurationAdjustModalProps {
   appointment: any | null;
@@ -52,6 +54,8 @@ export function DurationAdjustModal({
   if (!mounted || !appointment || typeof document === "undefined") return null;
 
   const clampMinutes = (val: number) => Math.max(10, Math.min(300, Math.round(val)));
+  const startTimeStr = appointment.date ? formatAptTimeToHHMM(appointment.date) : "09:00";
+  const endTimePreview = minutesToHHMM(toMinutes(startTimeStr) + clampMinutes(minutes));
 
   const handleSave = async () => {
     const parsed = clampMinutes(minutes);
@@ -71,8 +75,9 @@ export function DurationAdjustModal({
       invalidateCachePrefix("dashboard:");
       invalidateCachePrefix("agenda:");
       invalidateCachePrefix("client-dashboard");
+      const baseMsg = `Tempo de ${appointment.user?.name || "cliente"} ajustado para ${parsed} min (término às ${data?.endTime || endTimePreview}).`;
       await onUpdated(
-        `Tempo de ${appointment.user?.name || "cliente"} ajustado para ${parsed} minutos.`
+        data?.overlapWarning ? `${baseMsg} ${data.overlapWarning}` : baseMsg
       );
       onClose();
     } catch {
@@ -191,9 +196,19 @@ export function DurationAdjustModal({
             ))}
           </div>
 
+          <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#DFBA73]/10 border border-[#DFBA73]/30 text-xs font-mono">
+            <span className="text-gray-300">
+              Início: <strong className="text-white">{startTimeStr}</strong>
+            </span>
+            <span className="text-[#F5D799] font-bold">
+              Término previsto: {endTimePreview}
+            </span>
+          </div>
+
           <p className="text-[11px] text-gray-400 font-mono leading-relaxed pt-1">
-            Este ajuste altera somente o tempo previsto deste atendimento e não trava os horários
-            seguintes da grade.
+            Horários que colidirem com o término às <strong className="text-[#F5D799]">{endTimePreview}</strong> ficarão
+            bloqueados automaticamente na agenda. O próximo encaixe livre passará a abrir às{" "}
+            <strong className="text-[#F5D799]">{endTimePreview}</strong>.
           </p>
         </div>
 

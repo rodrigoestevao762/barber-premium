@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useState, useEffect, useId, useCallback, useRef } from "react";
 import { signOut, useSession } from "next-auth/react";
 import { useRouter, usePathname } from "next/navigation";
-import { getDisplayTime, getBrazilDateAndTimeString } from "@/lib/timezone";
+import { getDisplayTime, getBrazilDateAndTimeString, getStudioNowHour } from "@/lib/timezone";
 import LogoLasBarber from "@/components/LogoLasBarber";
 import { prefetchJson } from "@/lib/client-cache";
 
@@ -45,7 +45,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, [status, session, router]);
 
   useEffect(() => {
-    const hour = new Date().getHours();
+    const hour = getStudioNowHour();
     if (hour >= 5 && hour < 12) {
       setGreeting("BOM DIA");
     } else if (hour >= 12 && hour < 18) {

@@ -14,7 +14,7 @@ import { useSession, signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { LogoLasBarber } from "@/components/LogoLasBarber";
 import { BARBERS, getBarberById } from "@/lib/barbers";
-import { getDisplayTime } from "@/lib/timezone";
+import { getDisplayTime, getStudioNowComparable, getStudioNowHour } from "@/lib/timezone";
 import { checkDayStatus } from "@/lib/holidays";
 import { getCachedValue, setCachedValue } from "@/lib/client-cache";
 
@@ -62,7 +62,7 @@ export default function ClientDashboard() {
   } | null>(null);
 
   useEffect(() => {
-    const hour = new Date().getHours();
+    const hour = getStudioNowHour();
     if (hour >= 5 && hour < 12) {
       setGreeting("Bom dia");
     } else if (hour >= 12 && hour < 18) {
@@ -150,14 +150,15 @@ export default function ClientDashboard() {
   const clientPhone = clientData.phone || (session?.user as any)?.phone || "";
   const clientEmail = clientData.email || session?.user?.email || "";
 
-  // Próximo agendamento futuro ativo
+  // Próximo agendamento futuro ativo (fuso Cacoal-RO)
+  const comparableNow = getStudioNowComparable();
   const upcomingApt = appointments.find(
-    (apt) => new Date(apt.date) >= new Date() && apt.status !== "CANCELLED" && apt.status !== "COMPLETED"
+    (apt) => new Date(apt.date) >= comparableNow && apt.status !== "CANCELLED" && apt.status !== "COMPLETED"
   );
 
   // Último agendamento concluído ou passado
   const lastApt = appointments.find(
-    (apt) => new Date(apt.date) < new Date() || apt.status === "COMPLETED"
+    (apt) => new Date(apt.date) < comparableNow || apt.status === "COMPLETED"
   ) || appointments[0];
 
   const handleRebook = () => {
@@ -187,7 +188,11 @@ export default function ClientDashboard() {
       }
 
       const barberId = rescheduleApt.barberId || rescheduleApt.barber?.id || "barbeiro-lucas";
-      fetch(`/api/appointments/available?date=${newRescheduleDate}&barberId=${barberId}&t=${Date.now()}`, { cache: "no-store" })
+      const rescheduleDuration = Number(rescheduleApt.durationMinutes || rescheduleApt.service?.duration || 30);
+      fetch(
+        `/api/appointments/available?date=${newRescheduleDate}&barberId=${barberId}&duration=${rescheduleDuration}&excludeId=${encodeURIComponent(rescheduleApt.id)}&t=${Date.now()}`,
+        { cache: "no-store" }
+      )
         .then((res) => res.json())
         .then((data) => {
           if (Array.isArray(data.availableTimes)) {

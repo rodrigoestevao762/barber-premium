@@ -30,6 +30,7 @@ import { BARBERS, BarberData } from "@/lib/barbers";
 import { OFFICIAL_SERVICES, ServiceItem } from "@/lib/services";
 import { checkDayStatus } from "@/lib/holidays";
 import { getBaseSlotsForDate } from "@/lib/studio-slots";
+import { getBrazilNow, getStudioDateDaysOffset } from "@/lib/timezone";
 
 export default function BookingModal({ 
   isOpen, 
@@ -70,22 +71,9 @@ export default function BookingModal({
   const [errorMsg, setErrorMsg] = useState("");
   const [isRedirecting, setIsRedirecting] = useState(false);
 
-  const getTodayStr = () => {
-    const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${y}-${m}-${day}`;
-  };
+  const getTodayStr = () => getStudioDateDaysOffset(0);
 
-  const getTomorrowStr = () => {
-    const d = new Date();
-    d.setDate(d.getDate() + 1);
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${y}-${m}-${day}`;
-  };
+  const getTomorrowStr = () => getStudioDateDaysOffset(1);
 
   const isLoggedIn = status === "authenticated" || !!initialUserData?.name || !!(session as any)?.user?.name;
 
@@ -163,57 +151,6 @@ export default function BookingModal({
     };
   }, [isOpen, onClose]);
 
-  // Carrega horários disponíveis quando a data OU o barbeiro mudar
-  useEffect(() => {
-    if (!selectedDate || !isOpen) return;
-
-    const dayCheck = checkDayStatus(selectedDate);
-    if (dayCheck.isClosed) {
-      setDayClosedInfo(dayCheck);
-      setAvailableTimes([]);
-      setSelectedTime("");
-      return;
-    }
-    setDayClosedInfo(null);
-
-    const now = new Date();
-    const todayStr = getTodayStr();
-    const nowTimeStr = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-
-    const barberId = selectedBarber?.id || "barbeiro-lucas";
-    fetch(`/api/appointments/available?date=${selectedDate}&barberId=${barberId}&t=${Date.now()}`, { cache: "no-store" })
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.isClosed) {
-          setDayClosedInfo({ isClosed: true, reason: data.reason });
-          setAvailableTimes([]);
-          setSelectedTime("");
-          return;
-        }
-        if (Array.isArray(data.availableTimes)) {
-          let times = data.availableTimes;
-          if (selectedDate === todayStr) {
-            times = times.filter((t: string) => t > nowTimeStr);
-          }
-          setAvailableTimes(times);
-          setSelectedTime((prev) => (times.includes(prev) ? prev : (times[0] || "")));
-        } else {
-          setAvailableTimes([]);
-          setSelectedTime("");
-        }
-      })
-      .catch((err) => {
-        console.error("Erro ao buscar horários:", err);
-        const defaultHours = getBaseSlotsForDate(selectedDate);
-        if (selectedDate === todayStr) {
-          setAvailableTimes(defaultHours.filter((t) => t > nowTimeStr));
-        } else {
-          setAvailableTimes(defaultHours);
-        }
-        setSelectedTime("");
-      });
-  }, [selectedDate, isOpen, selectedBarber?.id]);
-
   const orderedSelectedServices = [...selectedServices].sort((a, b) =>
     a.isCombo === b.isCombo ? 0 : a.isCombo ? -1 : 1
   );
@@ -230,6 +167,61 @@ export default function BookingModal({
     orderedSelectedServices.length > 0
       ? orderedSelectedServices.map((s) => s.name).join(" + ")
       : "";
+
+  // Carrega horários disponíveis quando a data, o barbeiro ou a duração selecionada mudar
+  useEffect(() => {
+    if (!selectedDate || !isOpen) return;
+
+    const dayCheck = checkDayStatus(selectedDate);
+    if (dayCheck.isClosed) {
+      setDayClosedInfo(dayCheck);
+      setAvailableTimes([]);
+      setSelectedTime("");
+      return;
+    }
+    setDayClosedInfo(null);
+
+    const barberId = selectedBarber?.id || "barbeiro-lucas";
+    const requestedDuration = Math.max(10, totalSelectedDuration || 30);
+    const fallbackNow = getBrazilNow();
+
+    fetch(
+      `/api/appointments/available?date=${selectedDate}&barberId=${barberId}&duration=${requestedDuration}&t=${Date.now()}`,
+      { cache: "no-store" }
+    )
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.isClosed) {
+          setDayClosedInfo({ isClosed: true, reason: data.reason });
+          setAvailableTimes([]);
+          setSelectedTime("");
+          return;
+        }
+        const effectiveToday = data.todayDate || fallbackNow.date;
+        const effectiveNowTime = data.currentTime || fallbackNow.time;
+        if (Array.isArray(data.availableTimes)) {
+          let times = data.availableTimes;
+          if (selectedDate === effectiveToday) {
+            times = times.filter((t: string) => t > effectiveNowTime);
+          }
+          setAvailableTimes(times);
+          setSelectedTime((prev) => (times.includes(prev) ? prev : (times[0] || "")));
+        } else {
+          setAvailableTimes([]);
+          setSelectedTime("");
+        }
+      })
+      .catch((err) => {
+        console.error("Erro ao buscar horários:", err);
+        const defaultHours = getBaseSlotsForDate(selectedDate);
+        if (selectedDate === fallbackNow.date) {
+          setAvailableTimes(defaultHours.filter((t) => t > fallbackNow.time));
+        } else {
+          setAvailableTimes(defaultHours);
+        }
+        setSelectedTime("");
+      });
+  }, [selectedDate, isOpen, selectedBarber?.id, totalSelectedDuration]);
 
   const toggleServiceSelection = (service: ServiceItem) => {
     setErrorMsg("");

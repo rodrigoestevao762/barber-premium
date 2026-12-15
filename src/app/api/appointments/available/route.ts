@@ -1,15 +1,12 @@
 import { NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
-import { getAppointmentsForDate } from "@/lib/appointments-store";
-import { getBrazilNow, formatAptTimeToHHMM } from "@/lib/timezone";
+import { getBrazilNow } from "@/lib/timezone";
 import { checkDayStatus } from "@/lib/holidays";
 import { getDayScheduleDB } from "@/lib/studio-schedule";
+import { getBookedIntervalsForDate } from "@/lib/appointment-intervals";
 import {
   WEEKDAY_HOURS,
   SATURDAY_HOURS,
-  doTimesShareSlot,
-  hasWalkInSlotEnded,
-  toMinutes,
+  computeSlotAvailability,
 } from "@/lib/studio-slots";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +23,12 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const dateParam = searchParams.get("date");
     const includePast = searchParams.get("includePast") === "1";
+    const excludeId = searchParams.get("excludeId");
+    const requestedDurationParam = Number(searchParams.get("duration"));
+    const requestedDuration =
+      Number.isFinite(requestedDurationParam) && requestedDurationParam >= 10
+        ? Math.min(300, Math.round(requestedDurationParam))
+        : 30;
 
     if (!dateParam) {
       return NextResponse.json({ error: "Data não informada" }, { status: 400 });
@@ -43,10 +46,11 @@ export async function GET(req: Request) {
     const dayOfWeek = dateObj.getUTCDay();
     const orderedDaySlots = dayOfWeek === 6 ? [...SATURDAY_HOURS] : [...WEEKDAY_HOURS];
 
-    // Se for Domingo ou fechado (quando não é modo admin includePast), retorna vazio imediatamente
     if (dayStatus.isSunday) {
       return jsonNoStore({
         availableTimes: [],
+        todayDate: brazilNow.date,
+        currentTime: brazilNow.time,
         isClosed: true,
         isSunday: true,
         isHoliday: false,
@@ -55,11 +59,11 @@ export async function GET(req: Request) {
         ...(includePast
           ? {
               baseSlots: [],
+              dynamicSlots: [],
               occupiedSlots: [],
               pastSlots: [],
               bookedTimes: [],
-              todayDate: brazilNow.date,
-              currentTime: brazilNow.time,
+              busyIntervals: [],
               lunchBreakSlots: [],
             }
           : {}),
@@ -69,14 +73,16 @@ export async function GET(req: Request) {
     if (cleanDateStr < brazilNow.date) {
       return jsonNoStore({
         availableTimes: [],
+        todayDate: brazilNow.date,
+        currentTime: brazilNow.time,
         ...(includePast
           ? {
               baseSlots: orderedDaySlots,
+              dynamicSlots: [],
               occupiedSlots: [],
               pastSlots: orderedDaySlots,
               bookedTimes: [],
-              todayDate: brazilNow.date,
-              currentTime: brazilNow.time,
+              busyIntervals: [],
               isClosed: false,
               lunchBreakSlots: schedule.lunchBreakSlots,
             }
@@ -87,6 +93,8 @@ export async function GET(req: Request) {
     if (schedule.isClosed) {
       return jsonNoStore({
         availableTimes: [],
+        todayDate: brazilNow.date,
+        currentTime: brazilNow.time,
         isClosed: true,
         isSunday: false,
         isHoliday: false,
@@ -95,11 +103,11 @@ export async function GET(req: Request) {
         ...(includePast
           ? {
               baseSlots: orderedDaySlots,
+              dynamicSlots: [],
               occupiedSlots: [],
               pastSlots: [],
               bookedTimes: [],
-              todayDate: brazilNow.date,
-              currentTime: brazilNow.time,
+              busyIntervals: [],
               lunchBreakSlots: schedule.lunchBreakSlots,
             }
           : {}),
@@ -110,81 +118,34 @@ export async function GET(req: Request) {
     const lunchBreakTime = schedule.lunchBreakTime;
     const lunchBreakSlots = schedule.lunchBreakSlots;
 
-    const startOfDay = new Date(`${cleanDateStr}T00:00:00-03:00`);
-    const endOfDay = new Date(`${cleanDateStr}T23:59:59-03:00`);
-    const bookedTimes: string[] = [];
-    let dbOk = false;
+    const bookedIntervals = await getBookedIntervalsForDate(cleanDateStr, excludeId);
+    const bookedTimes = Array.from(new Set(bookedIntervals.map((b) => b.startTime)));
 
-    try {
-      const bookedAppointments = await prisma.appointment.findMany({
-        where: {
-          date: { gte: startOfDay, lte: endOfDay },
-          status: { notIn: ["CANCELLED"] },
-        },
-        include: { user: { select: { name: true } } },
-      });
-
-      (bookedAppointments || [])
-        .filter(
-          (apt) =>
-            !apt.id?.includes("almir") &&
-            !apt.user?.name?.toLowerCase().includes("almir")
-        )
-        .forEach((apt) => {
-          const t = formatAptTimeToHHMM(apt.date);
-          if (!bookedTimes.includes(t)) bookedTimes.push(t);
-        });
-      dbOk = true;
-    } catch (_) {}
-
-    if (!dbOk) {
-      const storedApts = getAppointmentsForDate(cleanDateStr, null);
-      storedApts
-        .filter(
-          (apt) =>
-            apt.status !== "CANCELLED" &&
-            !apt.id?.includes("almir") &&
-            !apt.user?.name?.toLowerCase().includes("almir")
-        )
-        .forEach((apt) => {
-          const t = formatAptTimeToHHMM(apt.date);
-          if (!bookedTimes.includes(t)) {
-            bookedTimes.push(t);
-          }
-        });
-    }
-
-    const pastSlots =
-      cleanDateStr === brazilNow.date
-        ? orderedDaySlots.filter((slot) =>
-            includePast
-              ? hasWalkInSlotEnded(slot, brazilNow.time, orderedDaySlots)
-              : toMinutes(slot) <= toMinutes(brazilNow.time)
-          )
-        : [];
-
-    const occupiedSlots = orderedDaySlots.filter((slot) =>
-      bookedTimes.some((bt) => doTimesShareSlot(bt, slot, orderedDaySlots))
-    );
-
-    const availableTimes = orderedDaySlots.filter((slot) => {
-      if (earlyClosingTime && slot > earlyClosingTime) return false;
-      if (lunchBreakSlots.includes(slot)) return false;
-      if (pastSlots.includes(slot)) return false;
-      if (occupiedSlots.includes(slot)) return false;
-      return true;
+    const availability = computeSlotAvailability({
+      dateStr: cleanDateStr,
+      orderedDaySlots,
+      bookedIntervals,
+      lunchBreakSlots,
+      earlyClosingTime,
+      nowDate: brazilNow.date,
+      nowTime: brazilNow.time,
+      requestedDuration,
+      includePast,
     });
 
     return jsonNoStore({
-      availableTimes,
+      availableTimes: availability.availableTimes,
+      dynamicSlots: availability.dynamicSlots,
+      todayDate: brazilNow.date,
+      currentTime: brazilNow.time,
+      requestedDuration,
       ...(includePast
         ? {
-            baseSlots: orderedDaySlots,
-            occupiedSlots,
-            pastSlots,
+            baseSlots: availability.candidateSlots,
+            occupiedSlots: availability.occupiedSlots,
+            pastSlots: availability.pastSlots,
             bookedTimes,
-            todayDate: brazilNow.date,
-            currentTime: brazilNow.time,
+            busyIntervals: bookedIntervals,
             isClosed: false,
           }
         : {}),

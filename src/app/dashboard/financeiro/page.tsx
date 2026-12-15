@@ -1702,6 +1702,10 @@ export default function FinanceiroPage() {
                         onDateChange={setWalkInDate}
                         onTimeChange={setWalkInTime}
                         onValidityChange={setIsWalkInTimeValid}
+                        durationMinutes={
+                          (OFFICIAL_SERVICES.find((s) => s.id === selectedServiceId) || OFFICIAL_SERVICES[0])
+                            .duration
+                        }
                       />
 
                       <div className="grid grid-cols-2 gap-2">

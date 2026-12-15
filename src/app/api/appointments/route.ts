@@ -4,15 +4,23 @@ import bcrypt from 'bcryptjs';
 import { BARBERS, getBarberById } from '@/lib/barbers';
 import { OFFICIAL_SERVICES, type ServiceItem } from '@/lib/services';
 import { getServiceById } from '@/lib/services';
-import { addStoredAppointment, getAllStoredAppointments, getAppointmentsForDate } from '@/lib/appointments-store';
+import { addStoredAppointment, getAllStoredAppointments } from '@/lib/appointments-store';
 import { addAppointmentAddon, enrichAppointmentsWithAddons } from '@/lib/appointment-addons';
 import { getDurationOverrides } from '@/lib/appointment-timing';
 import { upsertStoredUser } from '@/lib/users-store';
-import { getBrazilNow, getBrazilDateAndTimeString, parseBrazilDateTime, formatAptTimeToHHMM } from '@/lib/timezone';
+import { getBrazilNow, getBrazilDateAndTimeString, parseBrazilDateTime } from '@/lib/timezone';
 import { checkDayStatusDB, getDayScheduleDB } from '@/lib/studio-schedule';
 import { isBarberAvailable } from '@/lib/barber-availability';
 import { sendAppointmentConfirmationEmail, sendNewBookingNotificationToBarber } from '@/lib/resend';
-import { getBaseSlotsForDate, doTimesShareSlot, hasWalkInSlotEnded } from '@/lib/studio-slots';
+import {
+  getBaseSlotsForDate,
+  computeSlotAvailability,
+  findOverlappingBooking,
+  hasLunchBreakOverlap,
+  hasWalkInSlotEnded,
+  toMinutes,
+} from '@/lib/studio-slots';
+import { getBookedIntervalsForDate } from '@/lib/appointment-intervals';
 import {
   WALKIN_SYSTEM_USER_ID,
   ensureWalkInSystemUser,
@@ -82,59 +90,6 @@ export async function POST(req: Request) {
       );
     }
 
-    const daySlots = getBaseSlotsForDate(requestedBrazil.date);
-    const brazilNow = getBrazilNow();
-    const isPast =
-      requestedBrazil.date < brazilNow.date ||
-      (requestedBrazil.date === brazilNow.date &&
-        (isWalkIn
-          ? hasWalkInSlotEnded(requestedBrazil.time, brazilNow.time, daySlots)
-          : requestedBrazil.time < brazilNow.time));
-
-    if (isPast) {
-      return NextResponse.json(
-        { error: "Não é possível selecionar um horário que já encerrou. Escolha um horário disponível." },
-        { status: 400 }
-      );
-    }
-
-    // 2.3 Garante que o horário não tenha sido ocupado por outro cliente ou Cliente Balcão
-    const startOfDay = new Date(`${requestedBrazil.date}T00:00:00-03:00`);
-    const endOfDay = new Date(`${requestedBrazil.date}T23:59:59-03:00`);
-    const existingTimes: string[] = [];
-    let dbCheckOk = false;
-
-    try {
-      const dbExisting = await prisma.appointment.findMany({
-        where: {
-          date: { gte: startOfDay, lte: endOfDay },
-          status: { notIn: ["CANCELLED"] },
-        },
-        select: { id: true, date: true, user: { select: { name: true } } },
-      });
-      dbExisting
-        .filter((a) => !a.id?.includes("almir") && !a.user?.name?.toLowerCase().includes("almir"))
-        .forEach((a) => existingTimes.push(formatAptTimeToHHMM(a.date)));
-      dbCheckOk = true;
-    } catch (_) {}
-
-    if (!dbCheckOk) {
-      getAppointmentsForDate(requestedBrazil.date, null)
-        .filter((a) => a.status !== "CANCELLED")
-        .forEach((a) => existingTimes.push(formatAptTimeToHHMM(a.date)));
-    }
-
-    const isConflict = existingTimes.some((bt) =>
-      doTimesShareSlot(bt, requestedBrazil.time, daySlots)
-    );
-
-    if (isConflict) {
-      return NextResponse.json(
-        { error: "Este horário já foi ocupado na agenda. Por favor, escolha outro horário disponível." },
-        { status: 409 }
-      );
-    }
-
     const selectedAddonIds = Array.from(
       new Set(
         (Array.isArray(addonServiceIds) ? addonServiceIds : [])
@@ -145,6 +100,69 @@ export async function POST(req: Request) {
     const selectedAddons = selectedAddonIds
       .map((id) => getServiceById(id))
       .filter((service): service is ServiceItem => Boolean(service && !service.isCombo));
+    const combinedServices = [matchedService, ...selectedAddons];
+    const combinedServiceName = combinedServices.map((s) => s.name).join(" + ");
+    const combinedTotalPrice = combinedServices.reduce((acc, s) => acc + Number(s.price || 0), 0);
+    const combinedTotalDuration = combinedServices.reduce(
+      (acc, s) => acc + Number(s.duration || 0),
+      0
+    );
+
+    const daySlots = getBaseSlotsForDate(requestedBrazil.date);
+    const brazilNow = getBrazilNow();
+    const bookedIntervals = await getBookedIntervalsForDate(requestedBrazil.date);
+    const availability = computeSlotAvailability({
+      dateStr: requestedBrazil.date,
+      orderedDaySlots: daySlots,
+      bookedIntervals,
+      lunchBreakSlots: daySchedule.lunchBreakSlots,
+      earlyClosingTime: daySchedule.earlyClosingTime,
+      nowDate: brazilNow.date,
+      nowTime: brazilNow.time,
+      requestedDuration: combinedTotalDuration,
+      includePast: Boolean(isWalkIn),
+    });
+
+    const isPast =
+      requestedBrazil.date < brazilNow.date ||
+      (requestedBrazil.date === brazilNow.date &&
+        (isWalkIn
+          ? hasWalkInSlotEnded(requestedBrazil.time, brazilNow.time, availability.candidateSlots)
+          : toMinutes(requestedBrazil.time) <= toMinutes(brazilNow.time)));
+
+    if (isPast) {
+      return NextResponse.json(
+        { error: "Não é possível selecionar um horário que já encerrou. Escolha um horário disponível." },
+        { status: 400 }
+      );
+    }
+
+    // 2.3 Garante que o intervalo [início, fim) não colida com agendamentos nem pausa de almoço
+    const reqStartMin = toMinutes(requestedBrazil.time);
+    const reqEndMin = reqStartMin + Math.max(10, combinedTotalDuration);
+
+    if (hasLunchBreakOverlap(reqStartMin, reqEndMin, daySchedule.lunchBreakSlots)) {
+      return NextResponse.json(
+        { error: "A duração deste atendimento cruza o horário reservado para pausa de almoço." },
+        { status: 400 }
+      );
+    }
+
+    const overlappingBooking = findOverlappingBooking(reqStartMin, reqEndMin, bookedIntervals);
+    if (overlappingBooking) {
+      return NextResponse.json(
+        {
+          error: `Horário indisponível: conflita com atendimento das ${overlappingBooking.startTime} às ${overlappingBooking.endTime}. O próximo encaixe livre começa às ${overlappingBooking.endTime}.`,
+        },
+        { status: 409 }
+      );
+    }
+
+    let dbCheckOk = false;
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      dbCheckOk = true;
+    } catch (_) {}
 
     const rawPhone = (clientPhone || "").trim();
     const cleanPhoneRaw = rawPhone.replace(/\D/g, "");
@@ -368,14 +386,6 @@ export async function POST(req: Request) {
           duration: addon.duration,
         })
       )
-    );
-
-    const combinedServices = [matchedService, ...selectedAddons];
-    const combinedServiceName = combinedServices.map((s) => s.name).join(" + ");
-    const combinedTotalPrice = combinedServices.reduce((acc, s) => acc + Number(s.price || 0), 0);
-    const combinedTotalDuration = combinedServices.reduce(
-      (acc, s) => acc + Number(s.duration || 0),
-      0
     );
 
     // 4. DISPARO DE NOTIFICAÇÕES POR E-MAIL RESEND (CLIENTE VIP + BARBEIRO)

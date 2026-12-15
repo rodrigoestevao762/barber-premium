@@ -2,11 +2,16 @@
 
 import { useEffect, useState } from "react";
 import { Calendar, Clock, AlertCircle, Lock } from "lucide-react";
+import { getBrazilNow } from "@/lib/timezone";
 import {
+  BookingInterval,
   WEEKDAY_HOURS,
   getBaseSlotsForDate,
-  doTimesShareSlot,
+  findOverlappingBooking,
+  hasLunchBreakOverlap,
   hasWalkInSlotEnded,
+  minutesToHHMM,
+  toMinutes,
 } from "@/lib/studio-slots";
 
 interface WalkInTimePickerProps {
@@ -16,13 +21,7 @@ interface WalkInTimePickerProps {
   onTimeChange: (newTime: string) => void;
   onValidityChange?: (isValid: boolean) => void;
   showDateInput?: boolean;
-}
-
-function getLocalTodayStr(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-    d.getDate()
-  ).padStart(2, "0")}`;
+  durationMinutes?: number;
 }
 
 export function WalkInTimePicker({
@@ -32,21 +31,25 @@ export function WalkInTimePicker({
   onTimeChange,
   onValidityChange,
   showDateInput = true,
+  durationMinutes = 30,
 }: WalkInTimePickerProps) {
-  const [todayDate, setTodayDate] = useState<string>(getLocalTodayStr);
-  const [currentTime, setCurrentTime] = useState<string>(() => {
-    const d = new Date();
-    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  });
+  const safeDuration =
+    Number.isFinite(durationMinutes) && durationMinutes >= 10
+      ? Math.min(300, Math.round(durationMinutes))
+      : 30;
+
+  const [todayDate, setTodayDate] = useState<string>(() => getBrazilNow().date);
+  const [currentTime, setCurrentTime] = useState<string>(() => getBrazilNow().time);
   const [baseSlots, setBaseSlots] = useState<string[]>(() =>
     date ? getBaseSlotsForDate(date) : WEEKDAY_HOURS
   );
+  const [dynamicSlots, setDynamicSlots] = useState<string[]>([]);
   const [availableTimes, setAvailableTimes] = useState<string[]>([]);
   const [occupiedSlots, setOccupiedSlots] = useState<string[]>([]);
   const [pastSlots, setPastSlots] = useState<string[]>([]);
   const [lunchBreakSlots, setLunchBreakSlots] = useState<string[]>([]);
   const [earlyClosingTime, setEarlyClosingTime] = useState<string | null>(null);
-  const [bookedTimes, setBookedTimes] = useState<string[]>([]);
+  const [busyIntervals, setBusyIntervals] = useState<BookingInterval[]>([]);
   const [isDayClosed, setIsDayClosed] = useState(false);
   const [closedReason, setClosedReason] = useState<string | null>(null);
   const [loadingSlots, setLoadingSlots] = useState(false);
@@ -56,48 +59,56 @@ export function WalkInTimePicker({
     let active = true;
     setLoadingSlots(true);
 
-    fetch(`/api/appointments/available?date=${date}&includePast=1&t=${Date.now()}`, {
-      cache: "no-store",
-    })
+    fetch(
+      `/api/appointments/available?date=${date}&includePast=1&duration=${safeDuration}&t=${Date.now()}`,
+      {
+        cache: "no-store",
+      }
+    )
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!active || !data) return;
 
-        const apiToday = data.todayDate || getLocalTodayStr();
-        const apiNow = data.currentTime || currentTime;
+        const nowRo = getBrazilNow();
+        const apiToday = data.todayDate || nowRo.date;
+        const apiNow = data.currentTime || nowRo.time;
         const avail: string[] = Array.isArray(data.availableTimes) ? data.availableTimes : [];
+        const dyn: string[] = Array.isArray(data.dynamicSlots) ? data.dynamicSlots : [];
+        const intervals: BookingInterval[] = Array.isArray(data.busyIntervals)
+          ? data.busyIntervals
+          : [];
         const fallbackSlots = getBaseSlotsForDate(date);
         const resolvedBase =
           Array.isArray(data.baseSlots) && data.baseSlots.length > 0
             ? data.baseSlots
             : fallbackSlots;
+        const lunchSlots: string[] = Array.isArray(data.lunchBreakSlots)
+          ? data.lunchBreakSlots
+          : [];
 
         setTodayDate(apiToday);
         setCurrentTime(apiNow);
         setBaseSlots(resolvedBase);
+        setDynamicSlots(dyn);
         setAvailableTimes(avail);
         setOccupiedSlots(Array.isArray(data.occupiedSlots) ? data.occupiedSlots : []);
         setPastSlots(Array.isArray(data.pastSlots) ? data.pastSlots : []);
-        setLunchBreakSlots(Array.isArray(data.lunchBreakSlots) ? data.lunchBreakSlots : []);
+        setLunchBreakSlots(lunchSlots);
         setEarlyClosingTime(data.earlyClosingTime || null);
-        setBookedTimes(Array.isArray(data.bookedTimes) ? data.bookedTimes : []);
+        setBusyIntervals(intervals);
         setIsDayClosed(Boolean(data.isClosed));
         setClosedReason(data.reason || null);
 
-        // Se o horário atual estiver vazio, no passado ou já ocupado na agenda,
-        // seleciona automaticamente o próximo horário válido disponível
+        const reqStart = time ? toMinutes(time) : 0;
+        const reqEnd = reqStart + safeDuration;
         const timeStillValid =
           Boolean(time) &&
           !data.isClosed &&
           date >= apiToday &&
           !(date === apiToday && hasWalkInSlotEnded(time, apiNow, resolvedBase)) &&
           !(data.earlyClosingTime && time > data.earlyClosingTime) &&
-          !(Array.isArray(data.lunchBreakSlots) && data.lunchBreakSlots.includes(time)) &&
-          !(Array.isArray(data.bookedTimes) &&
-            data.bookedTimes.some(
-              (bt: string) =>
-                doTimesShareSlot(bt, time, resolvedBase)
-            ));
+          !hasLunchBreakOverlap(reqStart, reqEnd, lunchSlots) &&
+          !findOverlappingBooking(reqStart, reqEnd, intervals);
 
         if (!timeStillValid) {
           onTimeChange(avail[0] || "");
@@ -112,22 +123,23 @@ export function WalkInTimePicker({
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [date]);
+  }, [date, safeDuration]);
 
   const orderedSlots = baseSlots;
   const isPastDate = Boolean(date && date < todayDate);
+  const selectedStartMin = time ? toMinutes(time) : 0;
+  const selectedEndMin = selectedStartMin + safeDuration;
+  const selectedOverlap = time
+    ? findOverlappingBooking(selectedStartMin, selectedEndMin, busyIntervals)
+    : null;
   const isSelectedPast =
     Boolean(time) &&
     (isPastDate || (date === todayDate && hasWalkInSlotEnded(time, currentTime, orderedSlots)));
-  const isSelectedLunch = Boolean(time && lunchBreakSlots.includes(time));
+  const isSelectedLunch = Boolean(
+    time && hasLunchBreakOverlap(selectedStartMin, selectedEndMin, lunchBreakSlots)
+  );
   const isSelectedAfterClosing = Boolean(time && earlyClosingTime && time > earlyClosingTime);
-  const isSelectedOccupied =
-    Boolean(time) &&
-    (occupiedSlots.includes(time) ||
-      bookedTimes.some(
-        (bt) =>
-          doTimesShareSlot(bt, time, orderedSlots)
-      ));
+  const isSelectedOccupied = Boolean(time && (occupiedSlots.includes(time) || selectedOverlap));
 
   const validationError = isDayClosed
     ? closedReason || "O estúdio não atende nesta data."
@@ -139,10 +151,12 @@ export function WalkInTimePicker({
       : "Selecione um horário disponível."
     : isSelectedPast
     ? `O horário das ${time} já passou. Selecione um horário futuro.`
+    : selectedOverlap
+    ? `Conflito com ${selectedOverlap.clientName || "atendimento"} das ${selectedOverlap.startTime} às ${selectedOverlap.endTime}. Livre após ${selectedOverlap.endTime}.`
     : isSelectedOccupied
-    ? `O horário das ${time} já está agendado na agenda.`
+    ? `O horário das ${time} está ocupado ou sem tempo suficiente (${safeDuration} min) antes do próximo cliente.`
     : isSelectedLunch
-    ? `O horário das ${time} é pausa de almoço.`
+    ? `O intervalo das ${time} às ${minutesToHHMM(selectedEndMin)} cruza a pausa de almoço.`
     : isSelectedAfterClosing
     ? `O estúdio encerra às ${earlyClosingTime} nesta data.`
     : null;
@@ -176,7 +190,7 @@ export function WalkInTimePicker({
         <div className="flex items-center justify-between gap-2 mb-2">
           <label className="flex items-center gap-1.5 text-gray-400 text-xs uppercase font-mono tracking-wider">
             <Clock className="w-3.5 h-3.5 text-[#DFBA73]" />
-            <span>Horário Livre (Bloqueia na Agenda)</span>
+            <span>Horário Livre ({safeDuration} min • Cacoal-RO)</span>
           </label>
           {loadingSlots ? (
             <span className="text-[10px] text-[#DFBA73] font-mono">Consultando agenda...</span>
@@ -201,22 +215,27 @@ export function WalkInTimePicker({
             <div className="grid grid-cols-4 sm:grid-cols-5 gap-1.5 max-h-56 overflow-y-auto pr-1">
               {orderedSlots.map((slot) => {
                 const isSelected = time === slot;
+                const isDynamic = dynamicSlots.includes(slot);
+                const slotStart = toMinutes(slot);
+                const slotEnd = slotStart + safeDuration;
                 const isPast =
                   pastSlots.includes(slot) ||
                   (date === todayDate && hasWalkInSlotEnded(slot, currentTime, orderedSlots));
                 const isOccupied = occupiedSlots.includes(slot);
-                const isLunch = lunchBreakSlots.includes(slot);
+                const isLunch = hasLunchBreakOverlap(slotStart, slotEnd, lunchBreakSlots);
                 const isAfterClosing = Boolean(earlyClosingTime && slot > earlyClosingTime);
                 const isDisabled = isPast || isOccupied || isLunch || isAfterClosing;
 
                 const statusLabel = isOccupied
-                  ? "Agendado"
+                  ? "Ocupado"
                   : isPast
                   ? "Passou"
                   : isLunch
                   ? "Almoço"
                   : isAfterClosing
                   ? "Fechado"
+                  : isDynamic
+                  ? "Encaixe"
                   : null;
 
                 return (
@@ -227,12 +246,12 @@ export function WalkInTimePicker({
                     onClick={() => !isDisabled && onTimeChange(slot)}
                     title={
                       isOccupied
-                        ? `${slot} já está agendado na agenda`
+                        ? `${slot} indisponível ou sem espaço de ${safeDuration} min`
                         : isPast
                         ? `${slot} já passou`
                         : isLunch
-                        ? `${slot} reservado para almoço`
-                        : `Selecionar ${slot} e bloquear na agenda`
+                        ? `${slot} cruza a pausa de almoço`
+                        : `Selecionar ${slot} (${safeDuration} min) e bloquear na agenda`
                     }
                     className={`py-2 px-1 rounded-xl text-xs font-mono border transition-all flex flex-col items-center justify-center ${
                       isDisabled
@@ -241,6 +260,8 @@ export function WalkInTimePicker({
                           : "bg-white/[0.01] border-white/5 text-gray-600 cursor-not-allowed opacity-50 line-through"
                         : isSelected
                         ? "bg-[#DFBA73] border-[#DFBA73] text-black font-bold shadow-md shadow-[#DFBA73]/25 cursor-pointer"
+                        : isDynamic
+                        ? "bg-[#DFBA73]/10 border-[#DFBA73]/40 text-[#F5D799] hover:border-[#DFBA73] hover:text-white cursor-pointer"
                         : "bg-white/[0.03] border-white/10 text-gray-200 hover:border-[#DFBA73]/60 hover:text-white cursor-pointer"
                     }`}
                   >
@@ -248,7 +269,13 @@ export function WalkInTimePicker({
                     {statusLabel && (
                       <span
                         className={`text-[8px] uppercase tracking-tight leading-none mt-0.5 no-underline ${
-                          isOccupied ? "text-rose-400/80" : "text-gray-500"
+                          isOccupied
+                            ? "text-rose-400/80"
+                            : isDynamic
+                            ? isSelected
+                              ? "text-black/80 font-bold"
+                              : "text-[#DFBA73]"
+                            : "text-gray-500"
                         }`}
                       >
                         {statusLabel}
@@ -281,7 +308,7 @@ export function WalkInTimePicker({
           </p>
         ) : (
           <p className="mt-2 text-[11px] text-emerald-400/85 font-mono">
-            O horário das {time} ficará indisponível na agenda online ao confirmar.
+            Das {time} às {minutesToHHMM(selectedEndMin)} ficará indisponível na agenda online ao confirmar.
           </p>
         )}
       </div>

@@ -1,6 +1,6 @@
 import { BARBERS } from "@/lib/barbers";
 import { OFFICIAL_SERVICES } from "@/lib/services";
-import { getBrazilDateAndTimeString } from "@/lib/timezone";
+import { getBrazilDateAndTimeString, getBrazilNow } from "@/lib/timezone";
 import fs from "fs";
 import path from "path";
 
@@ -43,12 +43,10 @@ const DISK_FILE =
     ? path.join("/tmp", "las_appointments.json")
     : path.join(process.cwd(), "src", "data", "appointments.json");
 
-// Helper para obter a data local no formato YYYY-MM-DD (fuso Brasil UTC-3)
-export function getLocalDateString(d: Date = new Date()): string {
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+// Helper para obter a data local no formato YYYY-MM-DD no fuso oficial do estúdio (Cacoal-RO)
+export function getLocalDateString(d?: Date): string {
+  if (!d) return getBrazilNow().date;
+  return getBrazilDateAndTimeString(d).date;
 }
 
 // Inicia com lista limpa (somente futuros agendamentos reais feitos pelos clientes)

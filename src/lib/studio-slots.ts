@@ -50,12 +50,48 @@ export const SATURDAY_HOURS = [
   "18:00",
 ];
 
+export interface BookingInterval {
+  id?: string;
+  clientName?: string;
+  startTime: string;
+  endTime: string;
+  startMin: number;
+  endMin: number;
+  durationMinutes: number;
+}
+
 export function toMinutes(hhmm: string): number {
   const [h, m] = String(hhmm || "00:00")
     .split(":")
     .map((n) => parseInt(n, 10));
   if (!Number.isFinite(h) || !Number.isFinite(m)) return 0;
   return h * 60 + m;
+}
+
+export function minutesToHHMM(totalMinutes: number): string {
+  const safe = Math.max(0, Math.round(totalMinutes));
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+export function intervalsOverlap(
+  aStart: number,
+  aEnd: number,
+  bStart: number,
+  bEnd: number
+): boolean {
+  return aStart < bEnd && aEnd > bStart;
+}
+
+export function findOverlappingBooking(
+  startMin: number,
+  endMin: number,
+  bookedIntervals: BookingInterval[]
+): BookingInterval | null {
+  return (
+    bookedIntervals.find((b) => intervalsOverlap(startMin, endMin, b.startMin, b.endMin)) || null
+  );
 }
 
 export function getBaseSlotsForDate(dateStr: string): string[] {
@@ -70,16 +106,16 @@ export function getBaseSlotsForDate(dateStr: string): string[] {
 }
 
 export function getSlotWindowEndMinutes(slot: string, orderedSlots: string[]): number {
-  const idx = orderedSlots.indexOf(slot);
-  if (idx !== -1 && idx < orderedSlots.length - 1) {
-    return toMinutes(orderedSlots[idx + 1]);
+  const targetMin = toMinutes(slot);
+  const sortedMins = Array.from(new Set(orderedSlots.map(toMinutes))).sort((a, b) => a - b);
+  const nextMin = sortedMins.find((m) => m > targetMin);
+  if (nextMin !== undefined && nextMin - targetMin <= 30) {
+    return nextMin;
   }
-  return toMinutes(slot) + 30;
+  return targetMin + 30;
 }
 
-/**
- * Verifica se um agendamento/balcão registrado às `bookedHHMM` ocupa o slot oficial `slot`.
- */
+/** Verifica se um horário cai diretamente dentro do intervalo [startMin, endMin) de um bloco. */
 export function doesBookingOccupySlot(
   bookedHHMM: string,
   slot: string,
@@ -95,10 +131,6 @@ export function doesBookingOccupySlot(
   return bookedMin >= slotStart && bookedMin < slotEnd;
 }
 
-/**
- * Retorna o bloco oficial que contém um horário. A duração informada no
- * atendimento não estende o bloqueio para a próxima janela da grade.
- */
 export function getOwningSlot(timeHHMM: string, orderedSlots: string[]): string | null {
   const time = toMinutes(timeHHMM);
   return (
@@ -110,7 +142,6 @@ export function getOwningSlot(timeHHMM: string, orderedSlots: string[]): string 
   );
 }
 
-/** Dois horários conflitam somente quando pertencem ao mesmo bloco oficial. */
 export function doTimesShareSlot(
   firstTime: string,
   secondTime: string,
@@ -122,9 +153,8 @@ export function doTimesShareSlot(
 }
 
 /**
- * Para o Cliente Balcão (presencial), um horário só é considerado passado após o fim
- * da janela daquele atendimento (ex.: às 15:43, o horário das 15:00 vai até 16:00 e
- * permanece liberado para o barbeiro registrar no balcão).
+ * Para o Cliente Balcão (presencial), um horário permanece liberado enquanto sua janela
+ * de atendimento ainda estiver em aberto no relógio de Cacoal-RO.
  */
 export function hasWalkInSlotEnded(
   timeHHMM: string,
@@ -132,17 +162,134 @@ export function hasWalkInSlotEnded(
   orderedSlots: string[]
 ): boolean {
   if (!timeHHMM || !currentHHMM) return false;
-  const targetMin = toMinutes(timeHHMM);
   const nowMin = toMinutes(currentHHMM);
-
-  const matchingSlot = orderedSlots.find((s) =>
-    doesBookingOccupySlot(timeHHMM, s, orderedSlots)
-  );
-  const windowEndMin = matchingSlot
-    ? getSlotWindowEndMinutes(matchingSlot, orderedSlots)
-    : targetMin + 60;
-
+  const windowEndMin = getSlotWindowEndMinutes(timeHHMM, orderedSlots);
   return windowEndMin <= nowMin;
+}
+
+export function hasLunchBreakOverlap(
+  startMin: number,
+  endMin: number,
+  lunchBreakSlots: string[]
+): boolean {
+  return lunchBreakSlots.some((ls) => {
+    const lStart = toMinutes(ls);
+    return intervalsOverlap(startMin, endMin, lStart, lStart + 30);
+  });
+}
+
+export interface SlotAvailabilityResult {
+  candidateSlots: string[];
+  dynamicSlots: string[];
+  occupiedSlots: string[];
+  pastSlots: string[];
+  availableTimes: string[];
+}
+
+/**
+ * Calcula os horários livres do dia levando em conta a duração real de cada agendamento
+ * (serviço + extras + ajuste manual), bloqueando colisões e abrindo o próximo encaixe
+ * exato após atendimentos estendidos (ex.: 09:00 por 45min -> bloqueia 09:30 e libera 09:45).
+ */
+export function computeSlotAvailability(params: {
+  dateStr: string;
+  orderedDaySlots: string[];
+  bookedIntervals: BookingInterval[];
+  lunchBreakSlots: string[];
+  earlyClosingTime?: string | null;
+  nowDate: string;
+  nowTime: string;
+  requestedDuration?: number;
+  includePast?: boolean;
+}): SlotAvailabilityResult {
+  const {
+    dateStr,
+    orderedDaySlots,
+    bookedIntervals,
+    lunchBreakSlots,
+    earlyClosingTime,
+    nowDate,
+    nowTime,
+    requestedDuration = 30,
+    includePast = false,
+  } = params;
+
+  const safeRequestedDuration = Math.max(10, Math.round(requestedDuration || 30));
+  if (orderedDaySlots.length === 0) {
+    return {
+      candidateSlots: [],
+      dynamicSlots: [],
+      occupiedSlots: [],
+      pastSlots: [],
+      availableTimes: [],
+    };
+  }
+
+  const lastBaseSlotMin = toMinutes(orderedDaySlots[orderedDaySlots.length - 1]);
+  const closingMaxMin = earlyClosingTime
+    ? Math.min(lastBaseSlotMin, toMinutes(earlyClosingTime))
+    : lastBaseSlotMin;
+
+  const baseSet = new Set(orderedDaySlots);
+  const dynamicSet = new Set<string>();
+
+  for (const booking of bookedIntervals) {
+    if (booking.endMin > closingMaxMin) continue;
+    const endHHMM = minutesToHHMM(booking.endMin);
+    if (baseSet.has(endHHMM)) continue;
+
+    // Só expõe encaixe dinâmico se o início exato não cair dentro de outra reserva ou almoço
+    const insideOther = bookedIntervals.some(
+      (other) => booking.endMin > other.startMin && booking.endMin < other.endMin
+    );
+    const insideLunch = hasLunchBreakOverlap(booking.endMin, booking.endMin + 1, lunchBreakSlots);
+    if (!insideOther && !insideLunch) {
+      dynamicSet.add(endHHMM);
+    }
+  }
+
+  const dynamicSlots = Array.from(dynamicSet).sort((a, b) => toMinutes(a) - toMinutes(b));
+  const candidateSlots = Array.from(new Set([...orderedDaySlots, ...dynamicSlots])).sort(
+    (a, b) => toMinutes(a) - toMinutes(b)
+  );
+
+  const nowMin = toMinutes(nowTime);
+  const pastSlots =
+    dateStr === nowDate
+      ? candidateSlots.filter((slot) =>
+          includePast
+            ? hasWalkInSlotEnded(slot, nowTime, candidateSlots)
+            : toMinutes(slot) <= nowMin
+        )
+      : [];
+
+  const occupiedSlots = candidateSlots.filter((slot) => {
+    const slotStart = toMinutes(slot);
+    const slotEnd = slotStart + safeRequestedDuration;
+    return bookedIntervals.some(
+      (b) =>
+        (slotStart >= b.startMin && slotStart < b.endMin) ||
+        intervalsOverlap(slotStart, slotEnd, b.startMin, b.endMin)
+    );
+  });
+
+  const availableTimes = candidateSlots.filter((slot) => {
+    const slotStart = toMinutes(slot);
+    const slotEnd = slotStart + safeRequestedDuration;
+    if (earlyClosingTime && slotStart > toMinutes(earlyClosingTime)) return false;
+    if (hasLunchBreakOverlap(slotStart, slotEnd, lunchBreakSlots)) return false;
+    if (pastSlots.includes(slot)) return false;
+    if (occupiedSlots.includes(slot)) return false;
+    return true;
+  });
+
+  return {
+    candidateSlots,
+    dynamicSlots,
+    occupiedSlots,
+    pastSlots,
+    availableTimes,
+  };
 }
 
 /**
