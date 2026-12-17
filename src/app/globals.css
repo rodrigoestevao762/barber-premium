@@ -74,3 +74,14 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: #F5D799;
 }
+
+/* Scroll containment for native <dialog> modals */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(4px);
+}

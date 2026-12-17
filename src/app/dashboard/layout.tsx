@@ -1,12 +1,12 @@
 "use client";
 
 import { motion, AnimatePresence } from "framer-motion";
-import { LayoutDashboard, Users, Calendar, Settings, LogOut, Bell, Wallet, Archive, Shield, Home, X } from "lucide-react";
+import { LayoutDashboard, Users, Calendar, Settings, LogOut, Bell, Wallet, Archive, Shield, Home, X, Package } from "lucide-react";
 import Link from "next/link";
 import { useState, useEffect, useId, useCallback, useRef } from "react";
 import { signOut, useSession } from "next-auth/react";
 import { useRouter, usePathname } from "next/navigation";
-import { getDisplayTime, getBrazilDateAndTimeString, getStudioNowHour } from "@/lib/timezone";
+import { getDisplayTime, getBrazilDateAndTimeString, getStudioNowHour, getStudioDateDaysOffset } from "@/lib/timezone";
 import LogoLasBarber from "@/components/LogoLasBarber";
 import { prefetchJson } from "@/lib/client-cache";
 
@@ -99,15 +99,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const warmRouteAndData = useCallback(
     (routePath: string) => {
       router.prefetch(routePath);
-      const d = new Date();
-      const todayStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-        d.getDate()
-      ).padStart(2, "0")}`;
+      const todayStr = getStudioDateDaysOffset(0);
       const monthStr = todayStr.slice(0, 7);
 
       if (routePath === "/dashboard" || routePath === "/dashboard/agenda") {
         void prefetchJson(`dashboard:${todayStr}`, `/api/dashboard?date=${todayStr}`);
         void prefetchJson(`barbers:${todayStr}`, `/api/barbers?date=${todayStr}`);
+      } else if (routePath === "/dashboard/pacotes") {
+        void prefetchJson(
+          `pacotes:${monthStr}`,
+          `/api/pacotes?month=${encodeURIComponent(monthStr)}`
+        );
       } else if (routePath === "/dashboard/financeiro") {
         void prefetchJson(
           `financeiro:${monthStr}:${todayStr}`,
@@ -124,6 +126,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       [
         "/dashboard",
         "/dashboard/agenda",
+        "/dashboard/pacotes",
         "/dashboard/financeiro",
         "/dashboard/clientes",
         "/dashboard/fechamento",
@@ -161,6 +164,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         { id: "/dashboard", icon: LayoutDashboard, label: "Visão Geral", shortLabel: "Início" },
         { id: "/dashboard/agenda", icon: Calendar, label: "Agenda Geral", shortLabel: "Agenda" },
         { id: "/dashboard/clientes", icon: Users, label: "Clientes VIP", shortLabel: "Clientes" },
+        { id: "/dashboard/pacotes", icon: Package, label: "Pacotes Mensais", shortLabel: "Pacotes" },
         { id: "/dashboard/financeiro", icon: Wallet, label: "Financeiro Studio", shortLabel: "Finanças" },
         { id: "/dashboard/fechamento", icon: Archive, label: "Fechamento de Caixa", shortLabel: "Caixa" },
         { id: "/dashboard/settings", icon: Settings, label: "Ajustes", shortLabel: "Ajustes" },
@@ -169,6 +173,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         { id: "/dashboard", icon: LayoutDashboard, label: "Meus Atendimentos", shortLabel: "Início" },
         { id: "/dashboard/agenda", icon: Calendar, label: "Minha Agenda", shortLabel: "Agenda" },
         { id: "/dashboard/clientes", icon: Users, label: "Clientes VIP", shortLabel: "Clientes" },
+        { id: "/dashboard/pacotes", icon: Package, label: "Pacotes Mensais", shortLabel: "Pacotes" },
         { id: "/dashboard/financeiro", icon: Wallet, label: "Meu Caixa", shortLabel: "Caixa" },
         { id: "/dashboard/settings", icon: Settings, label: "Meu Perfil", shortLabel: "Perfil" },
       ];
@@ -286,8 +291,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </div>
       </div>
 
-      {/* Mobile Bottom Bar (Barra Inferior Mobile com todas as abas incluindo Clientes VIP) */}
-      <nav className="md:hidden fixed bottom-0 left-0 w-full h-16 bg-[#050608]/98 border-t border-white/10 z-[100] flex justify-around items-center px-1 pb-safe backdrop-blur-2xl">
+      {/* Mobile Bottom Bar (Barra Inferior Mobile com todas as abas incluindo Pacotes Mensais) */}
+      <nav className="md:hidden fixed bottom-0 left-0 w-full h-16 bg-[#050608]/98 border-t border-white/10 z-[100] flex justify-start sm:justify-around items-center gap-0.5 px-2 pb-safe backdrop-blur-2xl overflow-x-auto">
         {navItems.map((item) => {
           const isActive = pathname === item.id;
           return (
@@ -301,7 +306,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   window.scrollTo({ top: 0, behavior: "smooth" });
                 }
               }}
-              className={`p-1.5 flex flex-col items-center justify-center transition-colors duration-150 ${
+              className={`min-w-[46px] shrink-0 p-1.5 flex flex-col items-center justify-center transition-colors duration-150 ${
                 isActive ? "text-[#DFBA73] scale-105" : "text-gray-400 hover:text-white"
               }`}
             >
@@ -314,8 +319,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         })}
         {/* Botão Oficial de Desconectar no Mobile */}
         <button 
+          type="button"
           onClick={handleSignOut} 
-          className="p-1.5 text-red-400 hover:text-red-300 active:scale-95 transition-all flex flex-col items-center justify-center cursor-pointer" 
+          className="min-w-[44px] shrink-0 p-1.5 text-red-400 hover:text-red-300 active:scale-95 transition-all flex flex-col items-center justify-center cursor-pointer" 
           title="Desconectar da Conta"
         >
           <LogOut className="w-5 h-5" />
