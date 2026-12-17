@@ -126,40 +126,97 @@ function formatMinutesToHHMM(totalMinutes: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
-/**
- * Converte uma string de pausa de almoço em slots HH:MM de 30 em 30 minutos.
- * Suporta formatos:
- * - "13:00" (13:00 às 14:00) -> ["13:00", "13:30"]
- * - "13:30" -> ["13:30"]
- * - "12:00-14:00" -> ["12:00", "12:30", "13:00", "13:30"]
- * - "13:00-15:00" -> ["13:00", "13:30", "14:00", "14:30"]
- * - "NONE" / null -> []
- */
-export function parseLunchBreakSlots(lunchTime: string | null | undefined): string[] {
-  if (!lunchTime || lunchTime === NO_LUNCH_OVERRIDE) return [];
+export interface LunchBreakInterval {
+  startMin: number;
+  endMin: number;
+  startTime: string;
+  endTime: string;
+}
 
-  if (lunchTime.includes("-")) {
-    const [startStr, endStr] = lunchTime.split("-");
+/**
+ * Converte uma string de pausa para almoço no intervalo exato [startMin, endMin).
+ * Suporta formatos:
+ * - "13:00-13:45" -> 13:00 até 13:45 (45 min)
+ * - "12:15-13:30" -> 12:15 até 13:30 (1h 15m)
+ * - "13:00" (legado 1h) -> 13:00 até 14:00
+ * - "NONE" / null -> null
+ */
+export function parseLunchBreakInterval(
+  lunchTime: string | null | undefined
+): LunchBreakInterval | null {
+  if (!lunchTime || lunchTime === NO_LUNCH_OVERRIDE) return null;
+  const raw = lunchTime.trim();
+  if (!raw) return null;
+
+  if (raw.includes("-")) {
+    const [startStr, endStr] = raw.split("-");
     const startMin = parseTimeToMinutes(startStr);
     const endMin = parseTimeToMinutes(endStr);
-    if (Number.isNaN(startMin) || Number.isNaN(endMin) || startMin >= endMin) return [];
-    const slots: string[] = [];
-    for (let min = startMin; min < endMin; min += 30) {
+    if (Number.isNaN(startMin) || Number.isNaN(endMin) || startMin >= endMin) return null;
+    return {
+      startMin,
+      endMin,
+      startTime: formatMinutesToHHMM(startMin),
+      endTime: formatMinutesToHHMM(endMin),
+    };
+  }
+
+  if (raw.includes(",")) {
+    const mins = raw
+      .split(",")
+      .map((s) => parseTimeToMinutes(s))
+      .filter((m) => !Number.isNaN(m))
+      .sort((a, b) => a - b);
+    if (mins.length === 0) return null;
+    const startMin = mins[0];
+    const endMin = mins[mins.length - 1] + 30;
+    return {
+      startMin,
+      endMin,
+      startTime: formatMinutesToHHMM(startMin),
+      endTime: formatMinutesToHHMM(endMin),
+    };
+  }
+
+  const singleMin = parseTimeToMinutes(raw);
+  if (Number.isNaN(singleMin)) return null;
+  const duration = raw.endsWith(":00") ? 60 : 30;
+  return {
+    startMin: singleMin,
+    endMin: singleMin + duration,
+    startTime: formatMinutesToHHMM(singleMin),
+    endTime: formatMinutesToHHMM(singleMin + duration),
+  };
+}
+
+/**
+ * Formata uma pausa de almoço para exibição humana (ex.: "13:00 às 13:45 (45min)").
+ */
+export function formatLunchBreakLabel(lunchTime: string | null | undefined): string {
+  const interval = parseLunchBreakInterval(lunchTime);
+  if (!interval) return "Sem pausa";
+  const mins = interval.endMin - interval.startMin;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  const durLabel = h > 0 ? (m > 0 ? `${h}h ${m}min` : `${h}h`) : `${m}min`;
+  return `${interval.startTime} às ${interval.endTime} (${durLabel})`;
+}
+
+/**
+ * Converte uma string de pausa de almoço em slots HH:MM da grade base de 30 min que cruzam o intervalo.
+ */
+export function parseLunchBreakSlots(lunchTime: string | null | undefined): string[] {
+  const interval = parseLunchBreakInterval(lunchTime);
+  if (!interval) return [];
+
+  const firstSlotMin = Math.floor(interval.startMin / 30) * 30;
+  const slots: string[] = [];
+  for (let min = firstSlotMin; min < interval.endMin; min += 30) {
+    if (min + 30 > interval.startMin && min < interval.endMin) {
       slots.push(formatMinutesToHHMM(min));
     }
-    return slots;
   }
-
-  if (lunchTime.includes(",")) {
-    return lunchTime.split(",").map((s) => s.trim()).filter(Boolean);
-  }
-
-  const singleMin = parseTimeToMinutes(lunchTime);
-  if (!Number.isNaN(singleMin) && lunchTime.trim().endsWith(":00")) {
-    return [formatMinutesToHHMM(singleMin), formatMinutesToHHMM(singleMin + 30)];
-  }
-
-  return [lunchTime.trim()];
+  return slots;
 }
 
 /**

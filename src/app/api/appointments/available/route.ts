@@ -117,6 +117,7 @@ export async function GET(req: Request) {
     const earlyClosingTime = schedule.earlyClosingTime;
     const lunchBreakTime = schedule.lunchBreakTime;
     const lunchBreakSlots = schedule.lunchBreakSlots;
+    const lunchBreakInterval = schedule.lunchBreakInterval;
 
     const bookedIntervals = await getBookedIntervalsForDate(cleanDateStr, excludeId);
     const bookedTimes = Array.from(new Set(bookedIntervals.map((b) => b.startTime)));
@@ -126,6 +127,7 @@ export async function GET(req: Request) {
       orderedDaySlots,
       bookedIntervals,
       lunchBreakSlots,
+      lunchBreakInterval,
       earlyClosingTime,
       nowDate: brazilNow.date,
       nowTime: brazilNow.time,
@@ -153,6 +155,7 @@ export async function GET(req: Request) {
       earlyClosingTime: earlyClosingTime || null,
       lunchBreakTime: lunchBreakTime || null,
       lunchBreakSlots,
+      lunchBreakInterval,
     });
   } catch (error) {
     console.error("Erro ao buscar horários disponíveis:", error);

@@ -14,6 +14,7 @@ import { OFFICIAL_SERVICES, ServiceItem } from '@/lib/services';
 import { getDisplayTime, parseBrazilDateTime } from '@/lib/timezone';
 import { checkDayStatus } from '@/lib/holidays';
 import { LunchBreakControl } from '@/components/LunchBreakControl';
+import { formatLunchBreakLabel } from '@/lib/barber-availability';
 import { WalkInTimePicker } from '@/components/WalkInTimePicker';
 import { ExtraServiceModal } from '@/components/ExtraServiceModal';
 import { DurationAdjustModal } from '@/components/DurationAdjustModal';
@@ -528,12 +529,12 @@ export default function AgendaPage() {
               <span className={`w-2.5 h-2.5 rounded-full ${isOwnerAvailable ? "bg-emerald-400 animate-pulse" : "bg-gray-500"}`} />
               {lunchBreak && (
                 <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full font-mono bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                  🍽️ Almoço {isLunchBreakFixed ? "Fixo" : "neste dia"}: {lunchBreak} (travado)
+                  🍽️ Almoço {isLunchBreakFixed ? "Fixo" : "neste dia"}: {formatLunchBreakLabel(lunchBreak)}
                 </span>
               )}
               {!lunchBreak && hasLunchDateOverride && defaultLunchBreak && (
                 <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full font-mono bg-white/10 text-gray-300 border border-white/20">
-                  Exceção: Sem almoço hoje (Fixo: {defaultLunchBreak})
+                  Exceção: Sem almoço hoje (Fixo: {formatLunchBreakLabel(defaultLunchBreak)})
                 </span>
               )}
             </div>

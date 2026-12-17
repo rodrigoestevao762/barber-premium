@@ -170,8 +170,17 @@ export function hasWalkInSlotEnded(
 export function hasLunchBreakOverlap(
   startMin: number,
   endMin: number,
-  lunchBreakSlots: string[]
+  lunchBreakSlots: string[],
+  lunchBreakInterval?: { startMin: number; endMin: number } | null
 ): boolean {
+  if (lunchBreakInterval) {
+    return intervalsOverlap(
+      startMin,
+      endMin,
+      lunchBreakInterval.startMin,
+      lunchBreakInterval.endMin
+    );
+  }
   return lunchBreakSlots.some((ls) => {
     const lStart = toMinutes(ls);
     return intervalsOverlap(startMin, endMin, lStart, lStart + 30);
@@ -196,6 +205,7 @@ export function computeSlotAvailability(params: {
   orderedDaySlots: string[];
   bookedIntervals: BookingInterval[];
   lunchBreakSlots: string[];
+  lunchBreakInterval?: { startMin: number; endMin: number } | null;
   earlyClosingTime?: string | null;
   nowDate: string;
   nowTime: string;
@@ -207,6 +217,7 @@ export function computeSlotAvailability(params: {
     orderedDaySlots,
     bookedIntervals,
     lunchBreakSlots,
+    lunchBreakInterval,
     earlyClosingTime,
     nowDate,
     nowTime,
@@ -233,19 +244,30 @@ export function computeSlotAvailability(params: {
   const baseSet = new Set(orderedDaySlots);
   const dynamicSet = new Set<string>();
 
-  for (const booking of bookedIntervals) {
-    if (booking.endMin > closingMaxMin) continue;
-    const endHHMM = minutesToHHMM(booking.endMin);
-    if (baseSet.has(endHHMM)) continue;
+  const maybeAddDynamicEnd = (endMin: number) => {
+    if (endMin > closingMaxMin) return;
+    const endHHMM = minutesToHHMM(endMin);
+    if (baseSet.has(endHHMM)) return;
 
-    // Só expõe encaixe dinâmico se o início exato não cair dentro de outra reserva ou almoço
     const insideOther = bookedIntervals.some(
-      (other) => booking.endMin > other.startMin && booking.endMin < other.endMin
+      (other) => endMin > other.startMin && endMin < other.endMin
     );
-    const insideLunch = hasLunchBreakOverlap(booking.endMin, booking.endMin + 1, lunchBreakSlots);
+    const insideLunch = hasLunchBreakOverlap(
+      endMin,
+      endMin + 1,
+      lunchBreakSlots,
+      lunchBreakInterval
+    );
     if (!insideOther && !insideLunch) {
       dynamicSet.add(endHHMM);
     }
+  };
+
+  for (const booking of bookedIntervals) {
+    maybeAddDynamicEnd(booking.endMin);
+  }
+  if (lunchBreakInterval) {
+    maybeAddDynamicEnd(lunchBreakInterval.endMin);
   }
 
   const dynamicSlots = Array.from(dynamicSet).sort((a, b) => toMinutes(a) - toMinutes(b));
@@ -277,7 +299,7 @@ export function computeSlotAvailability(params: {
     const slotStart = toMinutes(slot);
     const slotEnd = slotStart + safeRequestedDuration;
     if (earlyClosingTime && slotStart > toMinutes(earlyClosingTime)) return false;
-    if (hasLunchBreakOverlap(slotStart, slotEnd, lunchBreakSlots)) return false;
+    if (hasLunchBreakOverlap(slotStart, slotEnd, lunchBreakSlots, lunchBreakInterval)) return false;
     if (pastSlots.includes(slot)) return false;
     if (occupiedSlots.includes(slot)) return false;
     return true;

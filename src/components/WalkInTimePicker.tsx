@@ -48,6 +48,10 @@ export function WalkInTimePicker({
   const [occupiedSlots, setOccupiedSlots] = useState<string[]>([]);
   const [pastSlots, setPastSlots] = useState<string[]>([]);
   const [lunchBreakSlots, setLunchBreakSlots] = useState<string[]>([]);
+  const [lunchBreakInterval, setLunchBreakInterval] = useState<{
+    startMin: number;
+    endMin: number;
+  } | null>(null);
   const [earlyClosingTime, setEarlyClosingTime] = useState<string | null>(null);
   const [busyIntervals, setBusyIntervals] = useState<BookingInterval[]>([]);
   const [isDayClosed, setIsDayClosed] = useState(false);
@@ -94,6 +98,7 @@ export function WalkInTimePicker({
         setOccupiedSlots(Array.isArray(data.occupiedSlots) ? data.occupiedSlots : []);
         setPastSlots(Array.isArray(data.pastSlots) ? data.pastSlots : []);
         setLunchBreakSlots(lunchSlots);
+        setLunchBreakInterval(data.lunchBreakInterval || null);
         setEarlyClosingTime(data.earlyClosingTime || null);
         setBusyIntervals(intervals);
         setIsDayClosed(Boolean(data.isClosed));
@@ -107,7 +112,7 @@ export function WalkInTimePicker({
           date >= apiToday &&
           !(date === apiToday && hasWalkInSlotEnded(time, apiNow, resolvedBase)) &&
           !(data.earlyClosingTime && time > data.earlyClosingTime) &&
-          !hasLunchBreakOverlap(reqStart, reqEnd, lunchSlots) &&
+          !hasLunchBreakOverlap(reqStart, reqEnd, lunchSlots, data.lunchBreakInterval || null) &&
           !findOverlappingBooking(reqStart, reqEnd, intervals);
 
         if (!timeStillValid) {
@@ -136,7 +141,7 @@ export function WalkInTimePicker({
     Boolean(time) &&
     (isPastDate || (date === todayDate && hasWalkInSlotEnded(time, currentTime, orderedSlots)));
   const isSelectedLunch = Boolean(
-    time && hasLunchBreakOverlap(selectedStartMin, selectedEndMin, lunchBreakSlots)
+    time && hasLunchBreakOverlap(selectedStartMin, selectedEndMin, lunchBreakSlots, lunchBreakInterval)
   );
   const isSelectedAfterClosing = Boolean(time && earlyClosingTime && time > earlyClosingTime);
   const isSelectedOccupied = Boolean(time && (occupiedSlots.includes(time) || selectedOverlap));
@@ -222,7 +227,12 @@ export function WalkInTimePicker({
                   pastSlots.includes(slot) ||
                   (date === todayDate && hasWalkInSlotEnded(slot, currentTime, orderedSlots));
                 const isOccupied = occupiedSlots.includes(slot);
-                const isLunch = hasLunchBreakOverlap(slotStart, slotEnd, lunchBreakSlots);
+                const isLunch = hasLunchBreakOverlap(
+                  slotStart,
+                  slotEnd,
+                  lunchBreakSlots,
+                  lunchBreakInterval
+                );
                 const isAfterClosing = Boolean(earlyClosingTime && slot > earlyClosingTime);
                 const isDisabled = isPast || isOccupied || isLunch || isAfterClosing;
 

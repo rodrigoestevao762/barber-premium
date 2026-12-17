@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { MinusCircle, X, Check } from "lucide-react";
+import { ArrowRight, Check, MinusCircle, Scissors, X } from "lucide-react";
 import { OFFICIAL_SERVICES } from "@/lib/services";
 import { getBrazilNow } from "@/lib/timezone";
 import type { MonthlyPackageItem } from "@/lib/monthly-packages";
@@ -86,7 +86,9 @@ export function PackageUsageDialog({ pkg, onClose, onDeducted }: PackageUsageDia
   }, [onClose]);
 
   const parsedAmount = parseFloat(amount.replace(",", ".")) || 0;
-  const projectedRemaining = pkg ? Math.max(0, pkg.remainingAmount - parsedAmount) : 0;
+  const currentRemaining = Number(pkg?.remainingAmount || 0);
+  const projectedRemaining = Math.max(0, currentRemaining - parsedAmount);
+  const exceedsBalance = Boolean(pkg && parsedAmount > currentRemaining + 0.009);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -139,41 +141,66 @@ export function PackageUsageDialog({ pkg, onClose, onDeducted }: PackageUsageDia
       ref={dialogRef}
       aria-labelledby={titleId}
       {...({ closedby: "any" } as Record<string, string>)}
-      className="m-auto w-[calc(100%-2rem)] max-w-lg max-h-[90dvh] overflow-y-auto rounded-3xl bg-[#080A0E] border border-[#DFBA73]/40 p-6 sm:p-7 text-white shadow-2xl"
+      className="m-auto w-[calc(100%-2rem)] max-w-xl max-h-[90dvh] overflow-y-auto rounded-3xl bg-gradient-to-b from-[#0E1219] to-[#07090D] border border-[#DFBA73]/40 p-6 sm:p-7 text-white shadow-2xl"
     >
       <div className="flex items-start justify-between gap-3 pb-4 border-b border-white/10">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#DFBA73]/15 border border-[#DFBA73]/30 flex items-center justify-center text-[#DFBA73]">
+          <div className="w-11 h-11 rounded-2xl bg-[#DFBA73]/15 border border-[#DFBA73]/35 flex items-center justify-center text-[#DFBA73]">
             <MinusCircle className="w-5 h-5" />
           </div>
           <div>
-            <h1 id={titleId} className="text-xl font-serif text-white">
-              Descontar Atendimento
+            <span className="text-[10px] font-mono uppercase tracking-widest text-[#DFBA73] font-bold">
+              {pkg?.packageName || "Pacote Mensal"}
+            </span>
+            <h1 id={titleId} className="text-xl font-serif text-white leading-tight">
+              Descontar Atendimento • {pkg?.clientName}
             </h1>
-            <p className="text-xs text-gray-400 font-mono">
-              {pkg?.clientName} • Saldo atual:{" "}
-              <strong className="text-[#F5D799]">
-                R$ {Number(pkg?.remainingAmount || 0).toFixed(2).replace(".", ",")}
-              </strong>
-            </p>
           </div>
         </div>
         <button
           type="button"
           onClick={onClose}
           aria-label="Fechar janela de desconto"
-          className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 cursor-pointer"
+          className="p-2 rounded-xl text-gray-400 hover:text-white hover:bg-white/10 cursor-pointer"
         >
           <X className="w-5 h-5" />
         </button>
       </div>
 
-      <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-        <div className="space-y-1.5">
-          <span className="block text-[10px] font-mono uppercase tracking-wider text-gray-400">
-            Atalho por serviço do estúdio
+      {/* Prévia visual de saldo antes -> depois */}
+      <div className="mt-4 p-4 rounded-2xl bg-[#050608] border border-white/10 flex items-center justify-between gap-3">
+        <div>
+          <span className="text-[10px] font-mono uppercase text-gray-500 block">Saldo Atual</span>
+          <span className="text-base sm:text-lg font-mono font-bold text-white tabular-nums">
+            R$ {currentRemaining.toFixed(2).replace(".", ",")}
           </span>
-          <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pr-1">
+        </div>
+        <ArrowRight className="w-4 h-4 text-[#DFBA73] shrink-0" />
+        <div className="text-center">
+          <span className="text-[10px] font-mono uppercase text-gray-500 block">Desconto</span>
+          <span className="text-base sm:text-lg font-mono font-bold text-[#DFBA73] tabular-nums">
+            - R$ {parsedAmount.toFixed(2).replace(".", ",")}
+          </span>
+        </div>
+        <ArrowRight className="w-4 h-4 text-[#DFBA73] shrink-0" />
+        <div className="text-right">
+          <span className="text-[10px] font-mono uppercase text-gray-500 block">Novo Saldo</span>
+          <span
+            className={`text-base sm:text-lg font-mono font-bold tabular-nums ${
+              exceedsBalance ? "text-rose-400" : "text-emerald-300"
+            }`}
+          >
+            R$ {projectedRemaining.toFixed(2).replace(".", ",")}
+          </span>
+        </div>
+      </div>
+
+      <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+        <div className="space-y-2">
+          <span className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-gray-400">
+            <Scissors className="w-3 h-3 text-[#DFBA73]" /> Selecione o serviço ou digite livremente
+          </span>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-40 overflow-y-auto pr-1">
             {OFFICIAL_SERVICES.map((svc) => {
               const active = serviceName === svc.name && Number(parsedAmount) === svc.price;
               return (
@@ -185,13 +212,20 @@ export function PackageUsageDialog({ pkg, onClose, onDeducted }: PackageUsageDia
                     setAmount(String(svc.price));
                     if (errorMsg) setErrorMsg(null);
                   }}
-                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-mono transition-colors cursor-pointer ${
+                  className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
                     active
-                      ? "bg-[#DFBA73] text-black border-[#DFBA73] font-bold"
-                      : "bg-white/[0.03] border-white/10 text-gray-300 hover:border-[#DFBA73]/40 hover:text-white"
+                      ? "bg-[#DFBA73] text-black border-[#DFBA73] font-bold shadow-md"
+                      : "bg-white/[0.03] border-white/10 text-gray-200 hover:border-[#DFBA73]/40"
                   }`}
                 >
-                  {svc.name} • R$ {svc.price}
+                  <span className="block text-[11px] truncate leading-snug">{svc.name}</span>
+                  <span
+                    className={`block text-[11px] font-mono font-bold mt-0.5 tabular-nums ${
+                      active ? "text-black/80" : "text-[#F5D799]"
+                    }`}
+                  >
+                    R$ {svc.price}
+                  </span>
                 </button>
               );
             })}
@@ -239,7 +273,7 @@ export function PackageUsageDialog({ pkg, onClose, onDeducted }: PackageUsageDia
                 setAmount(e.target.value);
                 if (errorMsg) setErrorMsg(null);
               }}
-              className="w-full bg-white/[0.03] border border-white/10 focus:border-[#DFBA73] rounded-xl py-2.5 px-3.5 text-base sm:text-sm text-[#F5D799] font-mono font-bold focus:outline-none"
+              className="w-full bg-white/[0.03] border border-[#DFBA73]/30 focus:border-[#DFBA73] rounded-xl py-2.5 px-3.5 text-base sm:text-sm text-[#F5D799] font-mono font-bold focus:outline-none"
             />
           </div>
         </div>
@@ -282,19 +316,8 @@ export function PackageUsageDialog({ pkg, onClose, onDeducted }: PackageUsageDia
           </div>
         </div>
 
-        <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-3 text-xs font-mono">
-          <span className="text-gray-400">Saldo após desconto:</span>
-          <span
-            className={`font-bold ${
-              pkg && parsedAmount > pkg.remainingAmount ? "text-rose-400" : "text-emerald-400"
-            }`}
-          >
-            R$ {projectedRemaining.toFixed(2).replace(".", ",")}
-          </span>
-        </div>
-
-        {pkg && parsedAmount > pkg.remainingAmount && (
-          <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30">
+        {exceedsBalance && (
+          <div className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30">
             <input
               id="usage-allow-overdraft"
               type="checkbox"
@@ -310,7 +333,7 @@ export function PackageUsageDialog({ pkg, onClose, onDeducted }: PackageUsageDia
               className="text-xs font-mono text-amber-200 cursor-pointer"
             >
               Permitir ultrapassar o saldo restante (R${" "}
-              {pkg.remainingAmount.toFixed(2).replace(".", ",")})
+              {currentRemaining.toFixed(2).replace(".", ",")})
             </label>
           </div>
         )}
@@ -335,7 +358,7 @@ export function PackageUsageDialog({ pkg, onClose, onDeducted }: PackageUsageDia
           <button
             type="submit"
             disabled={saving}
-            className="flex-1 py-3 rounded-xl bg-gradient-to-r from-[#F5D799] via-[#DFBA73] to-[#B88B38] text-black font-bold text-xs uppercase font-mono tracking-wider hover:brightness-110 transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+            className="flex-1 py-3 rounded-xl bg-gradient-to-r from-[#F5D799] via-[#DFBA73] to-[#B88B38] text-black font-bold text-xs uppercase font-mono tracking-wider hover:brightness-110 transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer shadow-lg shadow-[#DFBA73]/20"
           >
             <Check className="w-4 h-4" />
             <span>{saving ? "Descontando..." : "Confirmar Desconto"}</span>

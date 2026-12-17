@@ -2,6 +2,8 @@ import prisma from "@/lib/prisma";
 import {
   DEFAULT_SCHEDULE_ID,
   NO_LUNCH_OVERRIDE,
+  LunchBreakInterval,
+  parseLunchBreakInterval,
   parseLunchBreakSlots,
   isDateClosed,
   setDateClosed,
@@ -21,6 +23,7 @@ export interface ResolvedDaySchedule {
   isLunchBreakFixed: boolean;
   hasLunchDateOverride: boolean;
   lunchBreakSlots: string[];
+  lunchBreakInterval: LunchBreakInterval | null;
 }
 
 function resolveScheduleValues(
@@ -53,6 +56,7 @@ function resolveScheduleValues(
     isLunchBreakFixed: Boolean(!hasLunchDateOverride && cleanDefaultLunch),
     hasLunchDateOverride,
     lunchBreakSlots: parseLunchBreakSlots(effectiveLunch),
+    lunchBreakInterval: parseLunchBreakInterval(effectiveLunch),
   };
 }
 

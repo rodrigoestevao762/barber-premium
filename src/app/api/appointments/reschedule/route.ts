@@ -35,12 +35,6 @@ export async function POST(req: Request) {
         { status: 400 }
       );
     }
-    if (daySchedule.lunchBreakSlots.includes(requestedTime)) {
-      return NextResponse.json(
-        { error: `O horário das ${requestedTime} está bloqueado para pausa de almoço.` },
-        { status: 400 }
-      );
-    }
 
     // 2. Valida se o novo horário não está no passado
     const brazilNow = getBrazilNow();
@@ -79,7 +73,14 @@ export async function POST(req: Request) {
     const reqStartMin = toMinutes(requestedTime);
     const reqEndMin = reqStartMin + aptDuration;
 
-    if (hasLunchBreakOverlap(reqStartMin, reqEndMin, daySchedule.lunchBreakSlots)) {
+    if (
+      hasLunchBreakOverlap(
+        reqStartMin,
+        reqEndMin,
+        daySchedule.lunchBreakSlots,
+        daySchedule.lunchBreakInterval
+      )
+    ) {
       return NextResponse.json(
         { error: "A duração deste atendimento cruza o horário de almoço nessa data." },
         { status: 400 }

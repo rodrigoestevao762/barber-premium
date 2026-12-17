@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import prisma from "@/lib/prisma";
 import { requireStaffSession } from "@/lib/staff-auth";
 import { getBrazilNow } from "@/lib/timezone";
+import { WALKIN_SYSTEM_USER_ID } from "@/lib/walkin-meta";
 import {
   createMonthlyPackage,
   listMonthlyPackages,
@@ -23,7 +25,36 @@ export async function GET(req: Request) {
         ? monthParam
         : getBrazilNow().date.slice(0, 7);
 
-    const packages = await listMonthlyPackages(targetMonth);
+    const [packages, registeredClients] = await Promise.all([
+      listMonthlyPackages(targetMonth),
+      prisma.user
+        .findMany({
+          where: {
+            role: "CLIENT",
+            id: { not: WALKIN_SYSTEM_USER_ID },
+            OR: [
+              { AND: [{ email: { not: null } }, { email: { not: "" } }] },
+              { AND: [{ phone: { not: null } }, { phone: { not: "" } }] },
+            ],
+          },
+          select: { name: true, phone: true },
+          orderBy: { name: "asc" },
+          take: 120,
+        })
+        .catch(() => []),
+    ]);
+
+    const seenNames = new Set<string>();
+    const clientSuggestions = (registeredClients || [])
+      .filter((c) => c.name && !c.name.toLowerCase().includes("almir"))
+      .filter((c) => {
+        const key = c.name!.trim().toLowerCase();
+        if (seenNames.has(key)) return false;
+        seenNames.add(key);
+        return true;
+      })
+      .map((c) => ({ name: c.name!.trim(), phone: c.phone || null }));
+
     const totalPaid = packages.reduce((acc, p) => acc + Number(p.totalAmount || 0), 0);
     const totalUsed = packages.reduce((acc, p) => acc + Number(p.usedAmount || 0), 0);
     const totalRemaining = packages.reduce((acc, p) => acc + Number(p.remainingAmount || 0), 0);
@@ -33,6 +64,7 @@ export async function GET(req: Request) {
       {
         month: monthParam === "ALL" ? "ALL" : targetMonth,
         packages,
+        clientSuggestions,
         summary: {
           count: packages.length,
           activeCount,

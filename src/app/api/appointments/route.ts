@@ -83,13 +83,6 @@ export async function POST(req: Request) {
       );
     }
 
-    if (daySchedule.lunchBreakSlots.includes(requestedBrazil.time)) {
-      return NextResponse.json(
-        { error: `O horário das ${requestedBrazil.time} está reservado para pausa de almoço.` },
-        { status: 400 }
-      );
-    }
-
     const selectedAddonIds = Array.from(
       new Set(
         (Array.isArray(addonServiceIds) ? addonServiceIds : [])
@@ -116,6 +109,7 @@ export async function POST(req: Request) {
       orderedDaySlots: daySlots,
       bookedIntervals,
       lunchBreakSlots: daySchedule.lunchBreakSlots,
+      lunchBreakInterval: daySchedule.lunchBreakInterval,
       earlyClosingTime: daySchedule.earlyClosingTime,
       nowDate: brazilNow.date,
       nowTime: brazilNow.time,
@@ -141,9 +135,19 @@ export async function POST(req: Request) {
     const reqStartMin = toMinutes(requestedBrazil.time);
     const reqEndMin = reqStartMin + Math.max(10, combinedTotalDuration);
 
-    if (hasLunchBreakOverlap(reqStartMin, reqEndMin, daySchedule.lunchBreakSlots)) {
+    if (
+      hasLunchBreakOverlap(
+        reqStartMin,
+        reqEndMin,
+        daySchedule.lunchBreakSlots,
+        daySchedule.lunchBreakInterval
+      )
+    ) {
+      const lunchInfo = daySchedule.lunchBreakInterval
+        ? ` (${daySchedule.lunchBreakInterval.startTime} às ${daySchedule.lunchBreakInterval.endTime})`
+        : "";
       return NextResponse.json(
-        { error: "A duração deste atendimento cruza o horário reservado para pausa de almoço." },
+        { error: `A duração deste atendimento cruza a pausa de almoço${lunchInfo}.` },
         { status: 400 }
       );
     }
