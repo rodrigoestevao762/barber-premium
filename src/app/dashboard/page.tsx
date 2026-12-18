@@ -14,7 +14,7 @@ import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { BARBERS, BarberData } from "@/lib/barbers";
 import { OFFICIAL_SERVICES, ServiceItem } from "@/lib/services";
-import { getDisplayTime, getStudioNowComparable } from "@/lib/timezone";
+import { getDisplayTime, getStudioDateDaysOffset, getStudioNowComparable } from "@/lib/timezone";
 import { LunchBreakControl } from "@/components/LunchBreakControl";
 import { formatLunchBreakLabel } from "@/lib/barber-availability";
 import { WalkInTimePicker } from "@/components/WalkInTimePicker";
@@ -47,10 +47,7 @@ export default function DashboardPage() {
   const [selectedServiceId, setSelectedServiceId] = useState<string>("corte");
   const [walkInClientName, setWalkInClientName] = useState<string>("Cliente Balcão");
   const [walkInClientPhone, setWalkInClientPhone] = useState<string>("");
-  const [walkInDate, setWalkInDate] = useState<string>(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  });
+  const [walkInDate, setWalkInDate] = useState<string>(() => getStudioDateDaysOffset(0));
   const [walkInTime, setWalkInTime] = useState<string>(() => getDefaultWalkInSlot());
   const [isWalkInTimeValid, setIsWalkInTimeValid] = useState(true);
   const [walkInStatus, setWalkInStatus] = useState<"COMPLETED" | "CONFIRMED">("COMPLETED");
@@ -69,14 +66,8 @@ export default function DashboardPage() {
     }
   }, [toastMessage]);
 
-  // Filtro por Data
-  const [selectedDate, setSelectedDate] = useState(() => {
-    const d = new Date();
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
-  });
+  // Filtro por Data (fuso oficial Comodoro-MT)
+  const [selectedDate, setSelectedDate] = useState(() => getStudioDateDaysOffset(0));
 
   // Disponibilidade de Lucas Augusto no Site (persistida no Supabase PostgreSQL)
   const [isOwnerAvailable, setIsOwnerAvailable] = useState(true);

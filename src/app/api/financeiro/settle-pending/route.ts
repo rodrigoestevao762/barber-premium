@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { getMonthRangeBrazil } from "@/lib/expenses";
-import { getBrazilDateAndTimeString, getBrazilNow } from "@/lib/timezone";
+import { getBrazilDateAndTimeString, getBrazilNow, getStudioNowComparable } from "@/lib/timezone";
 import { getAllStoredAppointments, updateStoredAppointmentStatus } from "@/lib/appointments-store";
 import { getMonthlyFinancialSummary } from "@/lib/financial-summary";
 
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
         : todayBrazil.slice(0, 7);
 
     const { start, end } = getMonthRangeBrazil(targetMonth);
-    const now = new Date();
+    const now = getStudioNowComparable();
     const cutoff = now.getTime() < end.getTime() ? now : end;
 
     let settledDbCount = 0;

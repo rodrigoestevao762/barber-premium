@@ -1,9 +1,9 @@
 /**
- * Utilitários para tratamento seguro de fuso horário do estúdio (Cacoal-RO / America/Porto_Velho, UTC-4).
+ * Utilitários para tratamento seguro de fuso horário do estúdio (Comodoro-MT / America/Cuiaba, GMT-4).
  * Garante consistência entre servidor (Vercel UTC) e navegador do cliente sem alterar horários já gravados no banco.
  */
 
-export const STUDIO_TIMEZONE = "America/Porto_Velho";
+export const STUDIO_TIMEZONE = "America/Cuiaba";
 const STORAGE_TIMEZONE = "America/Sao_Paulo";
 
 function extractDateTimeParts(dateObj: Date, timeZone: string): { date: string; time: string } {

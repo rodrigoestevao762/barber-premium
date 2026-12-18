@@ -11,7 +11,7 @@ import Image from 'next/image';
 import { useSession } from 'next-auth/react';
 import { BARBERS, BarberData } from '@/lib/barbers';
 import { OFFICIAL_SERVICES, ServiceItem } from '@/lib/services';
-import { getDisplayTime, parseBrazilDateTime } from '@/lib/timezone';
+import { getDisplayTime, getStudioDateDaysOffset, parseBrazilDateTime } from '@/lib/timezone';
 import { checkDayStatus } from '@/lib/holidays';
 import { LunchBreakControl } from '@/components/LunchBreakControl';
 import { formatLunchBreakLabel } from '@/lib/barber-availability';
@@ -32,14 +32,8 @@ export default function AgendaPage() {
   const [appointments, setAppointments] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Filtros
-  const [selectedDate, setSelectedDate] = useState(() => {
-    const d = new Date();
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
-  });
+  // Filtros (fuso oficial Comodoro-MT)
+  const [selectedDate, setSelectedDate] = useState(() => getStudioDateDaysOffset(0));
   const [selectedBarberFilter, setSelectedBarberFilter] = useState<string>("all");
 
   // Disponibilidade do Dono (Lucas Augusto) - persistida no Supabase PostgreSQL

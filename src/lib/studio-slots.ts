@@ -159,11 +159,19 @@ export function doTimesShareSlot(
 export function hasWalkInSlotEnded(
   timeHHMM: string,
   currentHHMM: string,
-  orderedSlots: string[]
+  orderedSlots?: string[]
 ): boolean {
   if (!timeHHMM || !currentHHMM) return false;
+  const targetMin = toMinutes(timeHHMM);
   const nowMin = toMinutes(currentHHMM);
-  const windowEndMin = getSlotWindowEndMinutes(timeHHMM, orderedSlots);
+  const nextGridSlotMin = (orderedSlots || [])
+    .map(toMinutes)
+    .filter((m) => m > targetMin && m % 30 === 0)
+    .sort((a, b) => a - b)[0];
+  const windowEndMin =
+    nextGridSlotMin !== undefined && nextGridSlotMin - targetMin <= 30 && targetMin % 30 === 0
+      ? nextGridSlotMin
+      : targetMin + 30;
   return windowEndMin <= nowMin;
 }
 

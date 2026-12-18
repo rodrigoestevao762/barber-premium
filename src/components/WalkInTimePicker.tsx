@@ -192,18 +192,25 @@ export function WalkInTimePicker({
       )}
 
       <div>
-        <div className="flex items-center justify-between gap-2 mb-2">
+        <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
           <label className="flex items-center gap-1.5 text-gray-400 text-xs uppercase font-mono tracking-wider">
             <Clock className="w-3.5 h-3.5 text-[#DFBA73]" />
-            <span>Horário Livre ({safeDuration} min • Cacoal-RO)</span>
+            <span>Horário Livre ({safeDuration} min)</span>
           </label>
-          {loadingSlots ? (
-            <span className="text-[10px] text-[#DFBA73] font-mono">Consultando agenda...</span>
-          ) : (
-            <span className="text-[10px] text-gray-400 font-mono">
-              {availableTimes.length} {availableTimes.length === 1 ? "livre" : "livres"}
-            </span>
-          )}
+          <div className="flex items-center gap-2">
+            {date === todayDate && (
+              <span className="text-[10px] px-2 py-0.5 rounded-md bg-white/5 border border-white/10 text-gray-300 font-mono">
+                Agora (MT): <strong className="text-[#F5D799]">{currentTime}</strong>
+              </span>
+            )}
+            {loadingSlots ? (
+              <span className="text-[10px] text-[#DFBA73] font-mono">Consultando...</span>
+            ) : (
+              <span className="text-[10px] text-gray-400 font-mono">
+                {availableTimes.length} {availableTimes.length === 1 ? "livre" : "livres"}
+              </span>
+            )}
+          </div>
         </div>
 
         {isDayClosed || isPastDate ? (
@@ -320,6 +327,25 @@ export function WalkInTimePicker({
           <p className="mt-2 text-[11px] text-emerald-400/85 font-mono">
             Das {time} às {minutesToHHMM(selectedEndMin)} ficará indisponível na agenda online ao confirmar.
           </p>
+        )}
+
+        {(busyIntervals.length > 0 || lunchBreakInterval) && !isDayClosed && !isPastDate && (
+          <div className="mt-2 p-2.5 rounded-xl bg-white/[0.02] border border-white/10 text-[10px] font-mono text-gray-400 space-y-1">
+            {busyIntervals.length > 0 && (
+              <p className="leading-relaxed">
+                <strong className="text-gray-200">Ocupados hoje:</strong>{" "}
+                {busyIntervals
+                  .map((b) => `${b.startTime}–${b.endTime}`)
+                  .join(" • ")}
+              </p>
+            )}
+            {lunchBreakInterval && (
+              <p>
+                <strong className="text-amber-300">Pausa almoço:</strong>{" "}
+                {minutesToHHMM(lunchBreakInterval.startMin)}–{minutesToHHMM(lunchBreakInterval.endMin)}
+              </p>
+            )}
+          </div>
         )}
       </div>
     </div>

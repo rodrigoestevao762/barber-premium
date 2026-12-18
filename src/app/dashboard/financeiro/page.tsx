@@ -32,6 +32,7 @@ import { OFFICIAL_SERVICES } from "@/lib/services";
 import { useSession } from "next-auth/react";
 import { WalkInTimePicker } from "@/components/WalkInTimePicker";
 import { getDefaultWalkInSlot } from "@/lib/studio-slots";
+import { getStudioDateDaysOffset } from "@/lib/timezone";
 import { getCachedValue, setCachedValue, invalidateCachePrefix } from "@/lib/client-cache";
 
 type ExpenseCategory = "INSUMOS" | "FIXO" | "OUTROS";
@@ -91,11 +92,7 @@ interface MonthlySummaryPayload {
 }
 
 function getTodayDateStr(): string {
-  const d = new Date();
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return getStudioDateDaysOffset(0);
 }
 
 function shiftMonthStr(monthStr: string, delta: number): string {

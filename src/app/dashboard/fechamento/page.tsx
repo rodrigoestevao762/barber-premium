@@ -5,6 +5,7 @@ import { getFechamentoData, closeCashRegister } from "./actions";
 import { motion } from "framer-motion";
 import { Archive, DollarSign, Wallet, Shield, Lock, ArrowLeft, CheckCircle2, TrendingDown } from "lucide-react";
 import { useSession } from "next-auth/react";
+import { getStudioDateDaysOffset } from "@/lib/timezone";
 import Image from "next/image";
 import Link from "next/link";
 import { BARBERS } from "@/lib/barbers";
@@ -37,13 +38,7 @@ export default function FechamentoPage() {
   const [data, setData] = useState<FechamentoData | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const [selectedDate, setSelectedDate] = useState(() => {
-    const d = new Date();
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
-  });
+  const [selectedDate, setSelectedDate] = useState(() => getStudioDateDaysOffset(0));
 
   const fetchData = async () => {
     if (!isAdmin) return;

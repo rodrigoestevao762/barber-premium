@@ -1,7 +1,7 @@
 import prisma from "@/lib/prisma";
 import { getAllStoredAppointments } from "@/lib/appointments-store";
 import { enrichAppointmentsWithAddons, getAppointmentTotalPrice } from "@/lib/appointment-addons";
-import { getBrazilDateAndTimeString } from "@/lib/timezone";
+import { getBrazilDateAndTimeString, getStudioNowComparable } from "@/lib/timezone";
 import {
   getDayRangeBrazil,
   getMonthRangeBrazil,
@@ -159,7 +159,7 @@ export async function getMonthlyFinancialSummary(
   let pendingRevenue = 0;
   let pastPendingCount = 0;
   let pastPendingRevenue = 0;
-  const nowMs = Date.now();
+  const nowMs = getStudioNowComparable().getTime();
 
   for (const apt of monthAppointments) {
     const price = getAppointmentTotalPrice(apt);
